@@ -1,0 +1,26 @@
+Abilità	Effetto		
+Dado Reale		Lancio dadi; se vinci giochi mosse extra pari alla differenza, se perdi passi il turno	
+Diagonale Vorace	Gli alfieri possono catturare 2 pezzi sulla stessa diagonale	
+Linea d’Assedio		Le torri possono catturare 2 pezzi sulla stessa linea	
+Pedone Dorato		Scegli un pedone: diventa dorato e si muove come regina	
+Nebbia Nera		L’avversario vede i tuoi pezzi censurati con ? per i 3 turni	
+Tempo Truccato		Le tue mosse valgono 1s, ma 3+ minuti valgono 10m	
+Rinforzi		Posizioni 3 pedoni nella tua metà campo	
+Draft Arcano		Ti vengono mostrate 2 abilità e scegli quale usare	
+Scudo Reale		Proteggi un tuo pezzo: la prossima cattura contro quel pezzo viene annullata, non applicabile a re o regina	
+Scambio d’Ombra		Scegli 2 tuoi pezzi: si scambiano posizione se non mettono il re avversario in scacco	
+
+scegli un cavallo,diventa dorato fa doppia mossa e mangia in ognuna
+il tempo dell'avversario viene consumato a doppio
+
+-timer non sulla scacchiera ma fuori
+-quando c'è l'abilità el timer si deve vedere lampeggiante il timer che parte da 0 di fianco, quello è il tempo effettivo del turno, se supera i 3 minuti aggiunge a prescindere 10 minuti al timer finale
+-dado non funziona deve apparire animazione del dado che cade ad entrambi, il dado bianco per il giocatore bianco, dado nero per giocatore nero
+-pedone dorato buggato, è la casella che diventa dorata, per poi far succedere cose strane
+-lo scudo va applicato solo una volta non ogni turno
+-scambio non funziona con i pedoni
+-fai apparire le abilità dopo 3 secondi dalla terza mossa del nero così il bianco vede la mossa
+-premendo la freccetta di sinistra e destra sullo schermo si vedono le posizioni precedenti dei pezzi o successive (se sulla scacchiera non è all'ultima mossa)
+-rinforzi può far spawnare i pedoni solo in posizioni in cui non mangiano
+-lancio dei dadi deve avvenire ogni turno (abilità passiva, non so se è già così)
+- i pezzi che diventano più forti come alfiere e torre quando ottengono l'abilità diventano dorati (fix solo visiva, non cambia nulla a livello logico)
