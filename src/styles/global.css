@@ -136,11 +136,25 @@ button:focus-visible,
   position: relative;
   display: grid;
   gap: 10px;
-  width: min(88vh, calc(100vw - 410px), 960px);
+  width: min(96vh, calc(100vw - 410px), 1120px);
   min-width: 320px;
 }
 
+.board-play-area {
+  display: grid;
+  grid-template-columns: minmax(126px, 150px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.board-column {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+
 .board-frame {
+  position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
   padding: clamp(6px, 1.1vw, 14px);
@@ -152,20 +166,16 @@ button:focus-visible,
 }
 
 .game-clocks {
-  position: absolute;
-  top: 58px;
-  bottom: 58px;
-  left: 8px;
-  z-index: 9;
-  pointer-events: none;
+  display: grid;
+  gap: 10px;
+  align-content: space-between;
+  min-width: 0;
 }
 
 .game-clock {
-  position: absolute;
-  left: 0;
   display: grid;
   gap: 2px;
-  min-width: 138px;
+  min-width: 0;
   padding: 10px 12px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 8px;
@@ -173,15 +183,14 @@ button:focus-visible,
   background: rgba(8, 15, 14, 0.74);
   box-shadow: 0 12px 26px rgba(0, 0, 0, 0.24);
   backdrop-filter: blur(14px);
-  pointer-events: auto;
 }
 
 .game-clock-black {
-  top: 0;
+  order: 1;
 }
 
 .game-clock-white {
-  bottom: 0;
+  order: 2;
 }
 
 .game-clock.is-active {
@@ -194,6 +203,27 @@ button:focus-visible,
 .game-clock strong {
   font-size: clamp(1.65rem, 4cqw, 2.4rem);
   line-height: 1;
+}
+
+.clock-time-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.clock-rigged-turn {
+  display: inline-flex;
+  min-width: 54px;
+  justify-content: center;
+  padding: 3px 6px;
+  border: 1px solid rgba(245, 223, 141, 0.5);
+  border-radius: 6px;
+  color: #f5df8d;
+  background: rgba(245, 223, 141, 0.12);
+  font-size: 0.88rem;
+  font-weight: 900;
+  animation: rigged-timer-blink 700ms ease-in-out infinite;
 }
 
 .clock-label,
@@ -330,7 +360,6 @@ button:focus-visible,
 .board-square.is-selected::after,
 .board-square.is-check::after,
 .board-square.is-invalid::after,
-.board-square.is-golden::after,
 .board-square.is-shielded::after {
   position: absolute;
   inset: 5px;
@@ -352,11 +381,6 @@ button:focus-visible,
 .board-square.is-invalid::after {
   border: 4px solid rgba(190, 58, 52, 0.92);
   animation: invalid-shake 180ms ease-in-out;
-}
-
-.board-square.is-golden::after {
-  border: 4px solid rgba(214, 158, 46, 0.82);
-  box-shadow: inset 0 0 18px rgba(214, 158, 46, 0.24);
 }
 
 .board-square.is-shielded::after {
@@ -404,6 +428,14 @@ button:focus-visible,
   text-shadow: 0 1px 3px rgba(255, 255, 255, 0.2);
 }
 
+.piece-golden {
+  color: #f4c84f;
+  text-shadow:
+    0 2px 7px rgba(0, 0, 0, 0.28),
+    0 0 14px rgba(245, 223, 141, 0.72);
+  -webkit-text-stroke: 1px rgba(77, 52, 8, 0.38);
+}
+
 .target-dot,
 .target-ring {
   position: absolute;
@@ -422,6 +454,53 @@ button:focus-visible,
   inset: 12%;
   border: 4px solid rgba(15, 118, 110, 0.58);
   border-radius: 999px;
+}
+
+.board-history-controls {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  pointer-events: none;
+}
+
+.history-arrow-button {
+  display: inline-grid;
+  width: 42px;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  color: #ffffff;
+  background: rgba(8, 15, 14, 0.72);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.history-arrow-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.36;
+}
+
+.history-preview-label {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.72);
+  background: rgba(8, 15, 14, 0.54);
+  font-size: 0.72rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.history-preview-label.is-active {
+  color: #f5df8d;
 }
 
 .coord {
@@ -792,6 +871,148 @@ h2 {
   line-height: 1.4;
 }
 
+.royal-dice-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 34;
+  display: grid;
+  place-items: center;
+  gap: 18px;
+  padding: 24px;
+  color: #ffffff;
+  background: rgba(8, 15, 14, 0.36);
+  pointer-events: none;
+}
+
+.royal-dice-overlay strong {
+  max-width: min(520px, 100%);
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  background: rgba(8, 15, 14, 0.78);
+  text-align: center;
+}
+
+.royal-dice-stage {
+  display: flex;
+  gap: 28px;
+  align-items: center;
+  justify-content: center;
+}
+
+.royal-die {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  width: clamp(72px, 12vw, 112px);
+  aspect-ratio: 1;
+  padding: 14px;
+  border-radius: 8px;
+  box-shadow:
+    0 20px 44px rgba(0, 0, 0, 0.3),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  animation:
+    dice-fall 640ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    dice-tumble 640ms ease-out;
+}
+
+.royal-die span {
+  display: block;
+  width: 74%;
+  aspect-ratio: 1;
+  place-self: center;
+  border-radius: 999px;
+}
+
+.royal-die-white {
+  background: #fffdf6;
+}
+
+.royal-die-white span {
+  background: #171d1b;
+}
+
+.royal-die-black {
+  background: #171d1b;
+}
+
+.royal-die-black span {
+  background: #fffdf6;
+}
+
+.royal-die-1 span:nth-child(1) {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.royal-die-2 span:nth-child(1) {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.royal-die-2 span:nth-child(2) {
+  grid-column: 3;
+  grid-row: 3;
+}
+
+.royal-die-3 span:nth-child(1) {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.royal-die-3 span:nth-child(2) {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.royal-die-3 span:nth-child(3) {
+  grid-column: 3;
+  grid-row: 3;
+}
+
+.royal-die-4 span:nth-child(1),
+.royal-die-5 span:nth-child(1),
+.royal-die-6 span:nth-child(1) {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.royal-die-4 span:nth-child(2),
+.royal-die-5 span:nth-child(2),
+.royal-die-6 span:nth-child(2) {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.royal-die-4 span:nth-child(3),
+.royal-die-5 span:nth-child(3),
+.royal-die-6 span:nth-child(3) {
+  grid-column: 1;
+  grid-row: 3;
+}
+
+.royal-die-4 span:nth-child(4),
+.royal-die-5 span:nth-child(4),
+.royal-die-6 span:nth-child(4) {
+  grid-column: 3;
+  grid-row: 3;
+}
+
+.royal-die-5 span:nth-child(5) {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.royal-die-6 span:nth-child(5) {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.royal-die-6 span:nth-child(6) {
+  grid-column: 3;
+  grid-row: 2;
+}
+
 .ability-rail {
   position: absolute;
   inset: 58px 12px 58px auto;
@@ -1071,6 +1292,19 @@ h2 {
   }
 }
 
+@keyframes rigged-timer-blink {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.48;
+    transform: scale(0.96);
+  }
+}
+
 @keyframes invalid-shake {
   0%,
   100% {
@@ -1083,6 +1317,33 @@ h2 {
 
   70% {
     transform: translateX(3px);
+  }
+}
+
+@keyframes dice-fall {
+  0% {
+    opacity: 0;
+    transform: translateY(-150px) scale(0.82);
+  }
+
+  70% {
+    opacity: 1;
+    transform: translateY(12px) scale(1.04);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dice-tumble {
+  0% {
+    rotate: -42deg;
+  }
+
+  100% {
+    rotate: 0deg;
   }
 }
 
@@ -1141,6 +1402,15 @@ h2 {
   .board-stage {
     width: min(94vw, 78vh, 760px);
     min-width: 0;
+  }
+
+  .board-play-area {
+    grid-template-columns: 1fr;
+  }
+
+  .game-clocks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: stretch;
   }
 
   .ability-rail {
@@ -1216,14 +1486,7 @@ h2 {
     padding: 0 14px;
   }
 
-  .game-clocks {
-    top: 52px;
-    bottom: 52px;
-    left: 6px;
-  }
-
   .game-clock {
-    min-width: 108px;
     padding: 8px 9px;
   }
 

@@ -40,6 +40,13 @@ export interface MatchClock {
   bonus: Record<Color, number>;
 }
 
+export interface RiggedTurnTimer {
+  color: Color;
+  seconds: number;
+  penaltyThresholdSeconds: number;
+  penaltySeconds: number;
+}
+
 export interface GameStatus {
   tone: 'ready' | 'thinking' | 'warning' | 'success' | 'danger' | 'draw';
   label: string;

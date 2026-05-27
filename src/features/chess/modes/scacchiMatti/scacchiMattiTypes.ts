@@ -33,6 +33,16 @@ export interface ActiveAbility {
   activated: boolean;
 }
 
+export interface RoyalDiceRoll {
+  id: number;
+  color: Color;
+  white: number;
+  black: number;
+  outcome: 'extra' | 'skip' | 'tie';
+  difference: number;
+  message: string;
+}
+
 export interface AbilityChoiceState {
   color: Color;
   abilityId: AbilityId;
@@ -44,10 +54,12 @@ export interface AbilityChoiceState {
 export interface AbilityCycleState {
   cycle: number;
   fullTurnsCompleted: number;
+  revealDelaySecondsLeft: number;
   revealSecondsLeft: number;
   active: Record<Color, ActiveAbility | null>;
   pendingChoice: AbilityChoiceState | null;
   goldenPawns: Square[];
   shieldedSquares: Square[];
+  diceRoll: RoyalDiceRoll | null;
   notice: string | null;
 }

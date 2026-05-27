@@ -106,7 +106,7 @@ export function ChessBoard({
 
         return (
           <button
-            aria-label={buildSquareLabel(square, piece, isLegalTarget, isCensored)}
+            aria-label={buildSquareLabel(square, piece, isLegalTarget, isCensored, isGolden)}
             aria-pressed={isSelected ? true : undefined}
             className={[
               'board-square',
@@ -115,7 +115,6 @@ export function ChessBoard({
               isLegalTarget ? 'is-legal' : '',
               isLastMove ? 'is-last-move' : '',
               isCheck ? 'is-check' : '',
-              isGolden ? 'is-golden' : '',
               isPendingReinforcement ? 'is-reinforcement-preview' : '',
               isShielded ? 'is-shielded' : '',
               isInvalid ? 'is-invalid' : ''
@@ -136,7 +135,9 @@ export function ChessBoard({
             {isPendingReinforcement ? <span className="reinforcement-ghost" aria-hidden="true">♙</span> : null}
             {piece ? (
               <span
-                className={`piece piece-${piece.color}`}
+                className={['piece', `piece-${piece.color}`, isGolden ? 'piece-golden' : '']
+                  .filter(Boolean)
+                  .join(' ')}
                 draggable={canInteract && piece.color === PLAYER_COLOR}
                 onDragStart={(event) => handleDragStart(event, square, piece)}
               >
@@ -158,19 +159,21 @@ function buildSquareLabel(
   square: Square,
   piece: BoardPiece | undefined,
   isLegalTarget: boolean,
-  isCensored: boolean
+  isCensored: boolean,
+  isGolden: boolean
 ): string {
   const targetText = isLegalTarget ? ', destinazione legale' : '';
+  const goldenText = isGolden ? ', pezzo potenziato' : '';
 
   if (!piece) {
     return `Casella ${square} vuota${targetText}`;
   }
 
   if (isCensored) {
-    return `Casella ${square}, pezzo censurato${targetText}`;
+    return `Casella ${square}, pezzo censurato${goldenText}${targetText}`;
   }
 
   const color = piece.color === 'w' ? 'bianco' : 'nero';
 
-  return `Casella ${square}, ${PIECE_NAMES[piece.type]} ${color}${targetText}`;
+  return `Casella ${square}, ${PIECE_NAMES[piece.type]} ${color}${goldenText}${targetText}`;
 }

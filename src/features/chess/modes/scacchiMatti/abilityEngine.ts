@@ -5,14 +5,29 @@ import type { AbilityCycleState, AbilityId, ActiveAbility } from './scacchiMatti
 const COLORS: Color[] = ['w', 'b'];
 
 export function createInitialAbilityState(): AbilityCycleState {
-  return createAbilityCycle(0, 0);
+  return {
+    cycle: 0,
+    fullTurnsCompleted: 0,
+    revealDelaySecondsLeft: 0,
+    revealSecondsLeft: 0,
+    active: {
+      w: null,
+      b: null
+    },
+    pendingChoice: null,
+    goldenPawns: [],
+    shieldedSquares: [],
+    diceRoll: null,
+    notice: null
+  };
 }
 
 export function createAbilityCycle(cycle: number, fullTurnsCompleted: number): AbilityCycleState {
   return {
     cycle,
     fullTurnsCompleted,
-    revealSecondsLeft: 5,
+    revealDelaySecondsLeft: 3,
+    revealSecondsLeft: 0,
     active: {
       w: rollActiveAbility('w', cycle),
       b: rollActiveAbility('b', cycle)
@@ -20,7 +35,8 @@ export function createAbilityCycle(cycle: number, fullTurnsCompleted: number): A
     pendingChoice: null,
     goldenPawns: [],
     shieldedSquares: [],
-    notice: 'Nuove abilita svelate: pausa tattica di 5 secondi.'
+    diceRoll: null,
+    notice: 'Nuove abilita in arrivo: osserva l\'ultima mossa per 3 secondi.'
   };
 }
 

@@ -6,9 +6,12 @@ App web di scacchi costruita con React, TypeScript e Vite. La base include menu 
 
 ```bash
 npm install
-npm run dev
-npm run test
 npm run build
+
+npm run test
+
+npm run dev
+
 ```
 
 Su Windows PowerShell con policy restrittiva, usa `npm.cmd` al posto di `npm`.

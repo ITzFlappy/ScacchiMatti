@@ -17,7 +17,7 @@ const SEARCH_DEPTH: Record<Difficulty, number> = {
 };
 
 export function chooseAiMove(fen: string, difficulty: Difficulty): EngineMove | null {
-  const game = new Chess(fen);
+  const game = new Chess(fen, { skipValidation: true });
   const legalMoves = game.moves({ verbose: true });
 
   if (legalMoves.length === 0) {

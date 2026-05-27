@@ -38,9 +38,12 @@ export function ScacchiMattiPanel({ state, onDraftSelect }: ScacchiMattiPanelPro
   }
 
   const isReveal = state.revealSecondsLeft > 0;
+  const isPendingReveal = state.revealDelaySecondsLeft > 0;
 
   return (
     <>
+      {state.diceRoll ? <RoyalDiceRoll roll={state.diceRoll} /> : null}
+
       {isReveal ? (
         <section className="ability-reveal-overlay" aria-live="polite">
           <div className="ability-slot-machine" aria-label="Nuove abilita ScacchiMatti">
@@ -54,17 +57,39 @@ export function ScacchiMattiPanel({ state, onDraftSelect }: ScacchiMattiPanelPro
         </section>
       ) : null}
 
-      {!isReveal ? (
+      {!isReveal && !isPendingReveal ? (
         <div className="ability-rail" aria-label="Abilita attive">
           <AbilityMiniCard className="ability-mini-card-opponent" label="Avversario" activeAbility={state.active.b} />
           <AbilityMiniCard className="ability-mini-card-player" label="Tu" activeAbility={state.active.w} />
         </div>
       ) : null}
 
-      {!isReveal && state.pendingChoice ? (
+      {!isReveal && !isPendingReveal && state.pendingChoice ? (
         <ChoicePanel state={state} onDraftSelect={onDraftSelect} />
       ) : null}
     </>
+  );
+}
+
+function RoyalDiceRoll({ roll }: { roll: NonNullable<AbilityCycleState['diceRoll']> }) {
+  return (
+    <section className="royal-dice-overlay" aria-live="assertive">
+      <div className="royal-dice-stage" aria-label="Lancio Dado Reale">
+        <DiceFace className="royal-die-white" label="Dado bianco" value={roll.white} />
+        <DiceFace className="royal-die-black" label="Dado nero" value={roll.black} />
+      </div>
+      <strong>{roll.message}</strong>
+    </section>
+  );
+}
+
+function DiceFace({ className, label, value }: { className: string; label: string; value: number }) {
+  return (
+    <span className={`royal-die ${className} royal-die-${value}`} aria-label={`${label}: ${value}`}>
+      {Array.from({ length: value }).map((_, index) => (
+        <span aria-hidden="true" key={index} />
+      ))}
+    </span>
   );
 }
 

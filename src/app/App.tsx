@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { BoardCaptureStrip } from '../features/chess/components/BoardCaptureStrip';
+import { BoardHistoryControls } from '../features/chess/components/BoardHistoryControls';
 import { ChessBoard } from '../features/chess/components/ChessBoard';
 import { DifficultySelector } from '../features/chess/components/DifficultySelector';
 import { GameControls } from '../features/chess/components/GameControls';
@@ -39,43 +40,54 @@ export function App() {
       <main className="app-shell playing-shell" aria-hidden={game.pendingPromotion ? true : undefined}>
         <section className="board-section" aria-label="Scacchiera">
           <div className="board-stage">
-            <MatchClock activeColor={game.turn} clock={game.clock} />
+            <div className="board-play-area">
+              <MatchClock activeColor={game.turn} clock={game.clock} riggedTurnTimer={game.riggedTurnTimer} />
 
-            <BoardCaptureStrip
-              color="w"
-              label="Catture avversario"
-              pieces={game.capturedPieces.black}
-              position="top"
-            />
+              <div className="board-column">
+                <BoardCaptureStrip
+                  color="w"
+                  label="Catture avversario"
+                  pieces={game.capturedPieces.black}
+                  position="top"
+                />
 
-            <div className="board-frame">
-              <ChessBoard
-                canInteract={game.canPlayerInteract}
-                censoredSquares={game.censoredSquares}
-                checkSquare={game.checkSquare}
-                goldenSquares={game.scacchiMatti?.goldenPawns}
-                invalidSquare={game.invalidSquare}
-                lastMove={game.lastMove}
-                legalTargets={game.legalTargets}
-                onClearSelection={game.clearSelection}
-                onMove={game.requestMove}
-                onSquareClick={game.handleSquareClick}
-                orientation={game.orientation}
-                pendingReinforcementSquares={game.pendingReinforcementSquares}
-                pieces={game.pieces}
-                selectedSquare={game.selectedSquare}
-                shieldedSquares={game.scacchiMatti?.shieldedSquares}
-              />
+                <div className="board-frame">
+                  <ChessBoard
+                    canInteract={game.canPlayerInteract}
+                    censoredSquares={game.censoredSquares}
+                    checkSquare={game.checkSquare}
+                    goldenSquares={game.upgradedSquares}
+                    invalidSquare={game.invalidSquare}
+                    lastMove={game.lastMove}
+                    legalTargets={game.legalTargets}
+                    onClearSelection={game.clearSelection}
+                    onMove={game.requestMove}
+                    onSquareClick={game.handleSquareClick}
+                    orientation={game.orientation}
+                    pendingReinforcementSquares={game.pendingReinforcementSquares}
+                    pieces={game.pieces}
+                    selectedSquare={game.selectedSquare}
+                    shieldedSquares={game.scacchiMatti?.shieldedSquares}
+                  />
+                  <BoardHistoryControls
+                    canGoNext={game.canGoToNextPosition}
+                    canGoPrevious={game.canGoToPreviousPosition}
+                    isViewingHistory={game.isViewingHistory}
+                    onGoNext={game.goToNextPosition}
+                    onGoPrevious={game.goToPreviousPosition}
+                  />
+                </div>
+
+                <ScacchiMattiPanel state={game.scacchiMatti} onDraftSelect={game.selectDraftAbility} />
+
+                <BoardCaptureStrip
+                  color="b"
+                  label="Le tue catture"
+                  pieces={game.capturedPieces.white}
+                  position="bottom"
+                />
+              </div>
             </div>
-
-            <ScacchiMattiPanel state={game.scacchiMatti} onDraftSelect={game.selectDraftAbility} />
-
-            <BoardCaptureStrip
-              color="b"
-              label="Le tue catture"
-              pieces={game.capturedPieces.white}
-              position="bottom"
-            />
           </div>
         </section>
 

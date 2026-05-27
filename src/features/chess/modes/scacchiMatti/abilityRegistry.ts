@@ -8,7 +8,7 @@ export const SCACCHI_MATTI_ABILITIES: AbilityDefinition[] = [
     description:
       'Tu e l’avversario lanciate un dado. Se vinci, ottieni mosse consecutive pari alla differenza, con limite consigliato a 3.',
     category: 'chance',
-    passive: false,
+    passive: true,
     requiresChoice: false,
     icon: 'dice-5',
     tone: 'gold'
