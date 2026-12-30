@@ -1,3 +1,4 @@
+@import "./menu.css";
 :root {
   color-scheme: light;
   --bg: #f4f7f1;
@@ -74,35 +75,6 @@ button:focus-visible,
   width: 100%;
   min-height: 100vh;
   padding: 24px;
-}
-
-.menu-shell {
-  display: grid;
-  min-height: 100vh;
-  place-items: center;
-  padding: 24px;
-}
-
-.menu-panel {
-  display: grid;
-  gap: 22px;
-  width: min(440px, 100%);
-  padding: 28px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 16px 38px rgba(22, 33, 31, 0.1);
-  backdrop-filter: blur(18px);
-}
-
-.menu-panel h1 {
-  font-size: 3rem;
-}
-
-.menu-copy {
-  margin: -10px 0 0;
-  color: var(--muted);
-  line-height: 1.5;
 }
 
 .start-button {
@@ -688,86 +660,6 @@ h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-
-.difficulty-fieldset legend {
-  margin-bottom: 10px;
-  font-size: 0.98rem;
-  font-weight: 800;
-  line-height: 1.2;
-}
-
-.mode-fieldset legend {
-  margin-bottom: 10px;
-  font-size: 0.98rem;
-  font-weight: 800;
-  line-height: 1.2;
-}
-
-.mode-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.mode-option {
-  display: grid;
-  gap: 6px;
-  min-height: 96px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  cursor: pointer;
-}
-
-.mode-option span {
-  color: var(--muted);
-  font-size: 0.86rem;
-  line-height: 1.35;
-}
-
-.mode-option.is-active {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 2px rgba(15, 118, 110, 0.14);
-}
-
-.mode-option:has(input:focus-visible) {
-  outline: 3px solid rgba(15, 118, 110, 0.45);
-  outline-offset: 2px;
-}
-
-.segmented-control {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-soft);
-}
-
-.segment {
-  display: grid;
-  place-items: center;
-  min-height: 38px;
-  border: 0;
-  border-radius: 6px;
-  color: var(--muted);
-  background: transparent;
-  cursor: pointer;
-  font-weight: 800;
-}
-
-.segment:has(input:focus-visible) {
-  outline: 3px solid rgba(15, 118, 110, 0.45);
-  outline-offset: 2px;
-}
-
-.segment.is-active {
-  color: #ffffff;
-  background: var(--accent);
-  box-shadow: 0 8px 18px rgba(15, 118, 110, 0.22);
 }
 
 .controls-section {
@@ -1535,7 +1427,6 @@ h2 {
     grid-template-columns: 1fr;
   }
 
-  .mode-grid,
   .ability-grid,
   .draft-options {
     grid-template-columns: 1fr;

@@ -1,4 +1,4 @@
-import { Play } from 'lucide-react';
+import { ArrowRight, Users } from 'lucide-react';
 import { DifficultySelector } from './DifficultySelector';
 import type { Difficulty } from '../types';
 import { GAME_MODE_OPTIONS, type GameMode } from '../modes/types';
@@ -20,15 +20,18 @@ export function GameMenu({
 }: GameMenuProps) {
   return (
     <main className="menu-shell">
+      <div className="menu-emblem">
+        <img src="/pieces/wp.png" alt="Pedone Dorato" />
+        <span aria-hidden="true">★</span>
+      </div>
       <section className="menu-panel" aria-labelledby="menu-title">
-        <p className="eyebrow">Scacchi locale</p>
-        <h1 id="menu-title">Scacchi</h1>
-        <p className="menu-copy">
-          Scegli la difficolta e inizia una partita contro l'AI.
-        </p>
+        <header>
+          <p><span aria-hidden="true">◆</span> Partita offline · Contro IA</p>
+          <h1 id="menu-title">Scacchi<i>Matti</i></h1>
+        </header>
 
         <fieldset className="panel-section mode-fieldset">
-          <legend>Modalita</legend>
+          <legend>Modalità</legend>
           <div className="mode-grid">
             {GAME_MODE_OPTIONS.map((option) => (
               <label className={mode === option.value ? 'mode-option is-active' : 'mode-option'} key={option.value}>
@@ -40,8 +43,11 @@ export function GameMenu({
                   type="radio"
                   value={option.value}
                 />
-                <strong>{option.label}</strong>
-                <span>{option.description}</span>
+                <img alt="" src={option.value === 'standard' ? '/pieces/wk.png' : '/pieces/wp.png'} />
+                <span>
+                  <strong>{option.label}</strong>
+                  {option.value === 'standard' ? 'Scacchi classici, senza abilità.' : 'Nuove abilità ogni 3 mosse del Nero.'}
+                </span>
               </label>
             ))}
           </div>
@@ -50,9 +56,9 @@ export function GameMenu({
         <DifficultySelector value={difficulty} onChange={onDifficultyChange} />
 
         <button className="start-button" onClick={onStart} type="button">
-          <Play aria-hidden="true" size={20} />
-          Inizia partita
+          Inizia partita <ArrowRight aria-hidden="true" size={20} />
         </button>
+        <a href="/online"><Users aria-hidden="true" size={19} /> Stanze online</a>
       </section>
     </main>
   );

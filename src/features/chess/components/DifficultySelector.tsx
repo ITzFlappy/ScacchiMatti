@@ -8,8 +8,8 @@ interface DifficultySelectorProps {
 export function DifficultySelector({ value, onChange }: DifficultySelectorProps) {
   return (
     <fieldset className="panel-section difficulty-fieldset">
-      <legend id="difficulty-title">Difficolta</legend>
-      <div className="segmented-control" aria-label="Seleziona difficolta">
+      <legend id="difficulty-title">Difficoltà del bot</legend>
+      <div className="segmented-control" aria-label="Seleziona difficoltà">
         {DIFFICULTY_OPTIONS.map((option) => (
           <label className={value === option.value ? 'segment is-active' : 'segment'} key={option.value}>
             <input
