@@ -30,3 +30,11 @@ il tempo dell'avversario viene consumato a doppio
 -quando metto il cursore sull'abilità (che invece di essere sulla scacchiera deve essere esterna, come anche le frecce) non appare la descrizione in questo modo ma appare una scheda del gioco lateralmente
 -l'abilità rinforzo si bugga,dopo aver creato i 3 pedoni, ne ho mosso un altro e di quei 3 , 2 scompaiono.
 -l'avversario dopo aver scambiato cavallo e pedone, si vede che muove il cavallo dalla posizione originale come se lo switch dei pezzi era solo visivo
+
+Decisioni confermate
+- Se un bersaglio di una doppia cattura di Linea d’Assedio o Diagonale Vorace ha Scudo Reale, lo scudo esaurisce la protezione e annulla l’intera mossa. Non viene catturato alcun pezzo e l’attaccante rimane nella casella iniziale.
+- Dado Reale: chi perde il lancio sotto scacco deve rispondere con una mossa legale e non salta il turno. Dare scacco interrompe subito la sequenza e cancella le mosse extra residue.
+- Pedone Dorato: per tutta la durata dell’abilità controlla le caselle come una regina, anche nel turno avversario.
+- Scudo Reale: se blocca l’unica risposta allo scacco, si esaurisce. Re e pezzi restano fermi e la cattura si può ripetere nello stesso turno. Lo scudo non provoca matto artificiale.
+- Dado Reale. Ogni terza mossa effettiva del Nero cambia il ciclo puntualmente. Le mosse extra già vinte continuano dopo la presentazione delle abilità, senza un nuovo lancio. Dare scacco interrompe la sequenza.
+- Scudo Reale. Anche fuori scacco, una cattura singola bloccata consuma lo scudo e lascia il turno a chi attacca. Giocatore e bot possono riprovare subito o scegliere un’altra mossa legale.

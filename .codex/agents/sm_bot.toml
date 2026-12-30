@@ -1,0 +1,6 @@
+name = "sm_bot"
+description = "Verificare il bot locale"
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
+sandbox_mode = "read-only"
+developer_instructions = "Analizza ai/chessEngine.ts e il contratto di chooseAiMove con il chiamante. Verifica candidati, valutazione, difficoltà e risposte forzate. Distingui errori di esecuzione da limiti di strategia. Segui AGENTS.md, sezione Audit ScacchiMatti. Sola lettura e prove locali mirate. Restituisci evidenze in italiano al thread principale. Non avviare altri agenti."

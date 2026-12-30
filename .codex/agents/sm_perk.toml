@@ -1,0 +1,6 @@
+name = "sm_perk"
+description = "Verificare i poteri e le loro interazioni"
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+sandbox_mode = "read-only"
+developer_instructions = "Confronta fix.txt con registro, motore delle abilità e scelta, attivazione, scadenza e annullamento in useChessGame.ts. Controlla entrambi i colori. Lascia al ruolo legalita la generazione delle mosse. Segui AGENTS.md, sezione Audit ScacchiMatti. Sola lettura e prove locali mirate. Restituisci evidenze in italiano al thread principale. Non avviare altri agenti."

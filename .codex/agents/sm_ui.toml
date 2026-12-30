@@ -1,0 +1,6 @@
+name = "sm_ui"
+description = "Verificare interfaccia e accessibilità"
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
+sandbox_mode = "read-only"
+developer_instructions = "Esamina App.tsx, componenti e CSS. Verifica menu, partita, tastiera, focus, tocco, indicatori senza colore, movimento ridotto e cronometri visibili. Distingui emulazione e prova fisica. Segui AGENTS.md, sezione Audit ScacchiMatti. Sola lettura e prove locali mirate. Restituisci evidenze in italiano al thread principale. Non avviare altri agenti."

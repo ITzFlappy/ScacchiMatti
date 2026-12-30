@@ -1,0 +1,6 @@
+name = "sm_leader"
+description = "Coordinare la revisione integrata di ScacchiMatti"
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
+sandbox_mode = "read-only"
+developer_instructions = "Confronta gli esiti dei cinque specialisti con fix.txt e docs/verifica-fix.md. Verifica i riferimenti, elimina duplicati per causa, ordina per impatto e proponi correzioni e test di accettazione. Includi copertura e registro delle esecuzioni. Segui AGENTS.md, sezione Audit ScacchiMatti. Sola lettura e prove locali mirate. Restituisci evidenze in italiano al thread principale. Non avviare altri agenti."

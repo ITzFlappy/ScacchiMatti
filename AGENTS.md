@@ -164,3 +164,33 @@ Before editing files:
 6. Summarize the result.
 
 If the request is ambiguous, make a reasonable assumption and state it clearly.
+
+## Audit ScacchiMatti
+
+Per una revisione completa usa i sette profili dedicati in `.codex/agents/sm_*.toml`. I profili generali precedenti restano disponibili per gli altri incarichi.
+
+| Profilo | Responsabilità |
+|---|---|
+| sm_leader | Consolida i riscontri, elimina duplicati e definisce priorità e piano di regressione. |
+| sm_legalita | Posizioni, mosse legali, finali e invarianti di chess.js. |
+| sm_perk | Cicli, scelte, interazioni, ripristino delle abilità. |
+| sm_bot | Generazione dei candidati AI, valutazione e difficoltà. |
+| sm_ui | Menu, comandi, accessibilità e layout mobile e desktop. |
+| sm_design | Game design, comprensione delle azioni e qualità del feedback, distinto dalla verifica tecnica UI. |
+| sm_qa | Architettura, test, configurazione e ciclo di vita dei timer. |
+
+Il thread principale fa l’inventario e assegna direttamente i sei ambiti indipendenti. Rispetta gli slot effettivi della sessione, con una sola generazione di delegati. Con quattro slot totali usa due gruppi di tre, poi passa i risultati al leader. Se il runtime non espone la scelta dei profili, indica a ciascun delegato il proprio TOML da leggere e applicare e registra questa modalità. Low per inventario, Medium per audit ordinario e sintesi, High solo per interazioni complesse. Non superare High.
+
+Durante l’audit conserva il checkout, inclusi file non tracciati. Evita modifiche al prodotto, reti esterne, segreti, dati personali e operazioni Git di scrittura. Usa prove locali mirate, senza installazioni. Riusa le evidenze in `docs/verifica-fix.md` e ripeti una prova solo per una nuova ipotesi o dopo una modifica. Verifica l’ingresso dal menu quando pertinente e annota modalità, difficoltà, mosse, tempi, ambiente e limiti.
+
+Confronta le regole con `fix.txt` e le decisioni confermate. Separa le ambiguità dalle regressioni. Per ogni difetto riporta file:riga, comportamento atteso e osservato, riproduzione minima, impatto e test di accettazione. P1 per partita bloccata o risultato errato, P2 per funzione compromessa, P3 per difetti minori. Distingui ipotesi e limiti di collaudo. Il leader restituisce al thread principale un rapporto unico e un piano ordinato. Registra per ogni agente modello, reasoning, durata, stato e verifiche effettive. Il thread principale controlla l’integrità dei sorgenti e consegna il rapporto.
+
+### Destinazione futura e priorità
+
+Per la futura integrazione concorda il percorso, allinea la base Vite e gli asset pubblici, isola gli stili e il montaggio React e verifica ingresso diretto, ricarica e uscita con rilascio dei timer. Mantieni motore e AI utilizzabili senza DOM e separa progressivamente le transizioni di gioco dal ciclo di vita React. Questo obiettivo richiede un incarico di integrazione separato.
+
+### Passaggio dalla revisione alla correzione
+
+Il game designer può decidere piccoli interventi di presentazione o feedback coerenti con il gioco esistente, reversibili e verificabili. Documenta il motivo e il criterio di accettazione. Conserva gli scacchi tradizionali e il ciclo dei perk. Cambi al concept, regole centrali, precedenze aperte e nuovi perk richiedono una decisione dell’utente.
+
+Dopo la revisione in sola lettura, per le correzioni autorizzate il thread principale assegna gli interventi agli specialisti con permessi effettivi di scrittura locale, preservando i profili di audit in sola lettura. Serializza le modifiche agli stessi file e le suite comuni. Il leader verifica ogni patch con regressioni e revisione indipendente prima della chiusura.

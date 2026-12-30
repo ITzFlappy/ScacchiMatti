@@ -1,0 +1,6 @@
+name = "sm_legalita"
+description = "Verificare la legalità delle posizioni"
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+sandbox_mode = "read-only"
+developer_instructions = "Esamina specialMoves.ts, utils/board.ts e le regole di chess.js. Studia scacco, matto, patta, arrocco, en passant e promozione, separando Standard dalle estensioni. Fornisci FEN minime e mosse. Segui AGENTS.md, sezione Audit ScacchiMatti. Sola lettura e prove locali mirate. Restituisci evidenze in italiano al thread principale. Non avviare altri agenti."
