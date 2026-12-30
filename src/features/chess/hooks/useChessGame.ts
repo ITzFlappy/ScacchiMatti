@@ -1461,6 +1461,14 @@ function canSwapPieces(
     return false;
   }
 
+  // A swap has no promotion step. An unpromoted pawn on its final rank
+  // makes chess.js generate an off-board move while evaluating the draft.
+  const promotionRank = color === 'w' ? '8' : '1';
+  if ((firstPiece.type === 'p' && second[1] === promotionRank) ||
+      (secondPiece.type === 'p' && first[1] === promotionRank)) {
+    return false;
+  }
+
   const draft = new Chess(game.fen(), { skipValidation: true });
   swapPieces(draft, first, second);
   draft.setTurn(color);

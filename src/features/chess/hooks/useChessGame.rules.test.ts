@@ -19,6 +19,21 @@ function activeAbility(game: Chess, id: AbilityId) {
 }
 
 describe('ScacchiMatti rule helpers', () => {
+  it.each([
+    ['rnbqkNnr/5pp1/pppp3p/4p3/8/PP6/2PPPPPP/RNBQKB1R w KQkq - 0 7', 'f8', 'a3'],
+    ['rnbqkb1r/2pppppp/pp6/8/4P3/PPPP3P/5PP1/RNBQKnNR b KQkq - 0 7', 'f1', 'a6']
+  ] as const)('keeps Shadow Swap safe when a piece reaches the promotion rank on %s', (fen, knight, pawn) => {
+    const game = new Chess(fen);
+    const color = game.turn();
+    const choice = { color, abilityId: 'shadow_swap' as const, cycle: 2, selectedSquares: [] };
+    expect(getAbilityChoiceTargets(game, choice)).toContain(knight);
+    for (const [first, second] of [[knight, pawn], [pawn, knight]] as const) {
+      expect(getAbilityChoiceTargets(game, { ...choice, selectedSquares: [first] })).not.toContain(second);
+      expect(swapPiecesIfSafe(game, first, second, color)).toBe(false);
+      expect(game.fen()).toBe(fen);
+    }
+  });
+
   it('keeps pre-move markers intact when a shielded pawn advances and the engine rewinds', () => {
     const game = new Chess();
     const before: Square[] = ['e2'];
