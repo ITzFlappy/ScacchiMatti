@@ -1,0 +1,73 @@
+.online-shell {
+  width: min(1080px, 100%);
+  margin: auto;
+  padding: clamp(10px, 2vw, 24px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  line-height: 1.45;
+}
+.online-card, .online-shell > p, .online-promotion {
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: clamp(14px, 2vw, 24px);
+  overflow-wrap: anywhere;
+}
+.online-shell h1 { font-size: clamp(1.3rem, 3vw, 2rem); }
+.online-shell p { margin: 0; }
+.online-shell [role="alert"] { color: var(--danger); }
+.online-shell a, .online-shell [data-room-code] { color: var(--accent-strong); }
+.online-shell [data-room-code] { letter-spacing: .08em; user-select: all; }
+.online-header, .online-lobby fieldset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.online-lobby, .online-lobby form, .online-status, .online-choice {
+  display: grid;
+  gap: 12px;
+}
+.online-lobby {
+  width: min(100%, 440px);
+  margin: 8vh auto 0;
+  gap: 22px;
+}
+.online-lobby form { border-top: 1px solid var(--line); padding-top: 18px; }
+.online-lobby label, .online-lobby legend { font-weight: 650; }
+.online-lobby fieldset label { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; }
+.online-lobby input { accent-color: var(--accent); }
+.online-lobby #room-code {
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--muted);
+  font: inherit;
+}
+.online-match {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 33%);
+}
+.online-board { grid-column: 1; grid-row: 1; width: min(100%, 80vh); justify-self: center; }
+.online-board .chess-board { height: auto; box-shadow: var(--shadow); }
+.online-board .piece, .online-board .reinforcement-ghost { font-size: 10cqw; }
+.online-status { grid-column: 2; }
+.online-status [role="status"] { padding: 12px; background: var(--surface-soft); border-radius: 7px; }
+.online-status summary { cursor: pointer; padding-block: 10px; font-weight: 650; }
+.online-choice .draft-option strong { display: block; }
+.online-promotion { width: min(360px, 94vw); }
+.online-promotion::backdrop { background: #10242099; }
+.online-promotion .promotion-options { margin-block: 12px; }
+@media (max-width: 760px) {
+  .online-match { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .online-status, .online-board { grid-column: 1; grid-row: auto; }
+  .online-board { width: min(100%, 580px); }
+  .online-shell, .online-status { gap: 8px; }
+}
