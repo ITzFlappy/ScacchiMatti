@@ -1,5 +1,7 @@
+import { Chess } from 'chess.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  countBlackMoves,
   createAbilityCycle,
   createInitialAbilityState,
   getTurnsUntilNextRoll,
@@ -18,14 +20,22 @@ describe('ScacchiMatti ability engine', () => {
 
   it('rolls only after each third completed black move', () => {
     expect(shouldRollAbilityCycle(0, 0)).toBe(false);
-    expect(shouldRollAbilityCycle(5, 0)).toBe(false);
-    expect(shouldRollAbilityCycle(6, 0)).toBe(true);
-    expect(shouldRollAbilityCycle(6, 1)).toBe(false);
-    expect(shouldRollAbilityCycle(12, 1)).toBe(true);
+    expect(shouldRollAbilityCycle(2, 0)).toBe(false);
+    expect(shouldRollAbilityCycle(3, 0)).toBe(true);
+    expect(shouldRollAbilityCycle(3, 1)).toBe(false);
+    expect(shouldRollAbilityCycle(6, 1)).toBe(true);
   });
 
   it('counts down full turns until the next roll', () => {
-    expect([0, 1, 2, 3, 4, 5, 6].map(getTurnsUntilNextRoll)).toEqual([3, 3, 2, 2, 1, 1, 3]);
+    expect([0, 1, 2, 3, 4, 5, 6].map(getTurnsUntilNextRoll)).toEqual([3, 2, 1, 3, 2, 1, 3]);
+  });
+
+  it('counts real black moves without counting a pass or a white bonus move', () => {
+    const game = new Chess();
+    for (const move of ['a4', 'h6', 'b4', '--', 'c4', 'g6', '--', 'f6']) {
+      game.move(move);
+    }
+    expect(countBlackMoves(game.history({ verbose: true }))).toBe(3);
   });
 
   it('creates a delayed reveal cycle with active abilities for both colors', () => {

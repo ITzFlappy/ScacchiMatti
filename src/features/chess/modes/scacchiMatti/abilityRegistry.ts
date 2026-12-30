@@ -6,7 +6,7 @@ export const SCACCHI_MATTI_ABILITIES: AbilityDefinition[] = [
     title: 'Dado Reale',
     shortTitle: 'Dado',
     description:
-      'Tu e l’avversario lanciate un dado. Se vinci, ottieni mosse consecutive pari alla differenza, con limite consigliato a 3.',
+      'All’inizio del tuo turno lanciate un dado a testa. Se vinci, ottieni mosse extra pari alla differenza. Se perdi, salti il turno salvo quando devi rispondere allo scacco. Le mosse extra continuano al cambio di ciclo e terminano se dai scacco.',
     category: 'chance',
     passive: true,
     requiresChoice: false,
@@ -42,7 +42,7 @@ export const SCACCHI_MATTI_ABILITIES: AbilityDefinition[] = [
     title: 'Pedone Dorato',
     shortTitle: 'Dorato',
     description:
-      'Scegli un tuo pedone. Diventa dorato per il ciclo e si prepara a muoversi come una regina.',
+      'Scegli un tuo pedone. Diventa dorato per il ciclo e si muove, cattura e controlla le caselle come una regina anche nel turno avversario.',
     category: 'upgrade',
     passive: false,
     requiresChoice: true,
@@ -78,7 +78,7 @@ export const SCACCHI_MATTI_ABILITIES: AbilityDefinition[] = [
     title: 'Rinforzi',
     shortTitle: 'Rinforzi',
     description:
-      'Scegli 3 caselle libere nella tua metà campo e posiziona 3 pedoni.',
+      'Posiziona 3 pedoni su caselle libere della tua metà campo, esclusa la traversa iniziale del re. Nessuno dei tre deve poter catturare subito.',
     category: 'spawn',
     passive: false,
     requiresChoice: true,
@@ -102,7 +102,7 @@ export const SCACCHI_MATTI_ABILITIES: AbilityDefinition[] = [
     title: 'Scudo Reale',
     shortTitle: 'Scudo',
     description:
-      'Proteggi un tuo pezzo che non sia re o regina. La prossima cattura contro quel pezzo viene annullata.',
+      'Proteggi un tuo pezzo che non sia re o regina. La prossima cattura contro quel pezzo viene annullata e lo scudo si esaurisce. Se la cattura è doppia, vengono annullate entrambe le prese. Chi attacca mantiene il turno e può riprovare, anche sotto scacco.',
     category: 'defense',
     passive: false,
     requiresChoice: true,
@@ -114,7 +114,7 @@ export const SCACCHI_MATTI_ABILITIES: AbilityDefinition[] = [
     title: 'Scambio d’Ombra',
     shortTitle: 'Scambio',
     description:
-      'Scegli 2 tuoi pezzi: si scambiano posizione se lo scambio non lascia il re in scacco.',
+      'Scambia due tuoi pezzi, escluso il re. Nessun re può risultare sotto scacco e i pezzi scambiati non devono poter catturare una regina avversaria.',
     category: 'position',
     passive: false,
     requiresChoice: true,

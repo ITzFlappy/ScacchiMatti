@@ -1,5 +1,7 @@
-import { Chess, type Color, type Move, type PieceSymbol } from 'chess.js';
-import type { Difficulty, EngineMove } from '../types';
+import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js';
+import type { Difficulty, EngineMove, SpecialMove } from '../types';
+import { attackBoard, getAbilityMoves, legalBoardMoves, moveMarkerSquares } from '../modes/scacchiMatti/specialMoves';
+import type { AbilityCycleState } from '../modes/scacchiMatti/scacchiMattiTypes';
 
 const MATERIAL_VALUE: Record<PieceSymbol, number> = {
   p: 100,
@@ -16,22 +18,28 @@ const SEARCH_DEPTH: Record<Difficulty, number> = {
   pro: 2
 };
 
-export function chooseAiMove(fen: string, difficulty: Difficulty): EngineMove | null {
+export function chooseAiMove(
+  fen: string,
+  difficulty: Difficulty,
+  specialMoves: SpecialMove[] = [],
+  state: AbilityCycleState | null = null
+): EngineMove | SpecialMove | null {
   const game = new Chess(fen, { skipValidation: true });
-  const legalMoves = game.moves({ verbose: true });
+  const legalMoves = [...legalBoardMoves(game, state), ...specialMoves];
 
   if (legalMoves.length === 0) {
     return null;
   }
 
   if (difficulty === 'noob') {
-    return toEngineMove(pickRandom(legalMoves));
+    const move = pickRandom(legalMoves);
+    return 'captureSquares' in move ? move : toEngineMove(move);
   }
 
   const depth = SEARCH_DEPTH[difficulty];
   const scoredMoves = legalMoves.map((move) => ({
     move,
-    score: scoreMove(game, move, depth) + noiseFor(difficulty)
+    score: scoreMove(game, move, depth, state) + noiseFor(difficulty)
   }));
 
   const sortedMoves = scoredMoves.sort((a, b) =>
@@ -39,7 +47,8 @@ export function chooseAiMove(fen: string, difficulty: Difficulty): EngineMove | 
   );
   const candidateWindow = difficulty === 'medium' ? sortedMoves.slice(0, 3) : sortedMoves.slice(0, 1);
 
-  return toEngineMove(pickRandom(candidateWindow).move);
+  const { move } = pickRandom(candidateWindow);
+  return 'captureSquares' in move ? move : toEngineMove(move);
 }
 
 export function evaluatePosition(game: Chess): number {
@@ -76,12 +85,54 @@ export function evaluatePosition(game: Chess): number {
   return score;
 }
 
-function scoreMove(game: Chess, move: Move, depth: number): number {
+function scoreMove(game: Chess, move: Move | SpecialMove, depth: number, state: AbilityCycleState | null): number {
+  // A shield prevents the material gain and any check the capture would give.
+  if ('blockedByShield' in move && move.blockedByShield) return evaluatePosition(game);
+  if (state?.shieldedSquares.length) {
+    if ('captureSquares' in move) {
+      if (move.captureSquares.some(square => state.shieldedSquares.includes(square))) {
+        return evaluatePosition(game);
+      }
+    } else if (move.captured) {
+      const victim = move.isEnPassant() ? `${move.to[0]}${move.from[1]}` as Square : move.to;
+      if (state.shieldedSquares.includes(victim)) return evaluatePosition(game);
+    }
+  }
+
+  // Search the resulting position with queen attacks for the duration of the ability.
+  if (state?.goldenPawns.length) {
+    const captures = 'captureSquares' in move ? move.captureSquares : [];
+    const golden = moveMarkerSquares(state.goldenPawns, move.from, move.to, captures);
+    const result = new Chess(move.after, { skipValidation: true });
+    const projected = attackBoard(attackBoard(result, golden, 'w'), golden, 'b');
+    return scoreResult(projected, depth - 1, state);
+  }
+
+  if ('captureSquares' in move) {
+    const result = new Chess(move.after, { skipValidation: true });
+    return scoreResult(result, depth - 1, state);
+  }
+
   game.move(toEngineMove(move));
-  const score = minimax(game, depth - 1, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY);
+  const score = scoreResult(game, depth - 1, state);
   game.undo();
 
   return score;
+}
+
+function scoreResult(game: Chess, depth: number, state: AbilityCycleState | null): number {
+  const defense = state?.active[game.turn()]?.definition.id;
+  // chess.js can report mate while a bishop or rook can still take two pieces.
+  // Only expand these forced replies, even at Medium's evaluation horizon.
+  if ((defense === 'hungry_diagonal' || defense === 'siege_line') && game.isCheckmate()) {
+    const replies = getAbilityMoves(game, state);
+    if (replies.length) {
+      const scores = replies.map(reply => evaluatePosition(new Chess(reply.after, { skipValidation: true })));
+      return game.turn() === 'w' ? Math.max(...scores) : Math.min(...scores);
+    }
+  }
+
+  return minimax(game, depth, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY);
 }
 
 function minimax(game: Chess, depth: number, alpha: number, beta: number): number {

@@ -2,7 +2,7 @@ import type { MatchClock as MatchClockState, RiggedTurnTimer } from '../types';
 
 interface MatchClockProps {
   clock: MatchClockState;
-  activeColor: 'w' | 'b';
+  activeColor: 'w' | 'b' | null;
   riggedTurnTimer: RiggedTurnTimer | null;
 }
 
@@ -42,7 +42,7 @@ function ClockCard({
       aria-current={active ? 'true' : undefined}
       aria-label={`Cronometro ${label}`}
     >
-      <span className="clock-label">{label}</span>
+      <span className="clock-label">{label}{active ? <span className="clock-turn"> · In turno</span> : null}</span>
       <div className="clock-time-row">
         <strong>{formatTime(clock.elapsed[color])}</strong>
         {activeRiggedTimer ? (

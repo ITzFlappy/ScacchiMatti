@@ -38,7 +38,7 @@ export interface RoyalDiceRoll {
   color: Color;
   white: number;
   black: number;
-  outcome: 'extra' | 'skip' | 'tie';
+  outcome: 'extra' | 'skip' | 'tie' | 'respond';
   difference: number;
   message: string;
 }
@@ -53,13 +53,15 @@ export interface AbilityChoiceState {
 
 export interface AbilityCycleState {
   cycle: number;
-  fullTurnsCompleted: number;
+  blackMovesAtRoll: number;
   revealDelaySecondsLeft: number;
   revealSecondsLeft: number;
   active: Record<Color, ActiveAbility | null>;
   pendingChoice: AbilityChoiceState | null;
   goldenPawns: Square[];
   shieldedSquares: Square[];
+  shieldBlock?: 'single' | 'reply' | 'double';
   diceRoll: RoyalDiceRoll | null;
   notice: string | null;
+  noChoiceTargets?: boolean;
 }

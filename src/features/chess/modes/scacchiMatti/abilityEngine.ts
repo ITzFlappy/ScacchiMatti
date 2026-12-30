@@ -1,4 +1,5 @@
 import type { Color } from 'chess.js';
+import type { MoveHistory } from '../../types';
 import { getDraftableAbilities, SCACCHI_MATTI_ABILITIES } from './abilityRegistry';
 import type { AbilityCycleState, AbilityId, ActiveAbility } from './scacchiMattiTypes';
 
@@ -7,7 +8,7 @@ const COLORS: Color[] = ['w', 'b'];
 export function createInitialAbilityState(): AbilityCycleState {
   return {
     cycle: 0,
-    fullTurnsCompleted: 0,
+    blackMovesAtRoll: 0,
     revealDelaySecondsLeft: 0,
     revealSecondsLeft: 0,
     active: {
@@ -22,10 +23,10 @@ export function createInitialAbilityState(): AbilityCycleState {
   };
 }
 
-export function createAbilityCycle(cycle: number, fullTurnsCompleted: number): AbilityCycleState {
+export function createAbilityCycle(cycle: number, blackMovesAtRoll: number): AbilityCycleState {
   return {
     cycle,
-    fullTurnsCompleted,
+    blackMovesAtRoll,
     revealDelaySecondsLeft: 3,
     revealSecondsLeft: 0,
     active: {
@@ -40,21 +41,16 @@ export function createAbilityCycle(cycle: number, fullTurnsCompleted: number): A
   };
 }
 
-export function shouldRollAbilityCycle(moveCount: number, currentCycle: number): boolean {
-  if (moveCount === 0 || moveCount % 6 !== 0) {
-    return false;
-  }
-
-  return moveCount / 6 > currentCycle;
+export function countBlackMoves(moves: MoveHistory): number {
+  return moves.filter(({ color, san }) => color === 'b' && san !== '--').length;
 }
 
-export function getFullTurnsCompleted(moveCount: number): number {
-  return Math.floor(moveCount / 2);
+export function shouldRollAbilityCycle(blackMoves: number, currentCycle: number): boolean {
+  return Math.floor(blackMoves / 3) > currentCycle;
 }
 
-export function getTurnsUntilNextRoll(moveCount: number): number {
-  const fullTurnsIntoCycle = getFullTurnsCompleted(moveCount) % 3;
-  return fullTurnsIntoCycle === 0 && moveCount > 0 ? 3 : 3 - fullTurnsIntoCycle;
+export function getTurnsUntilNextRoll(blackMoves: number): number {
+  return 3 - blackMoves % 3;
 }
 
 export function rollActiveAbility(color: Color, cycle: number): ActiveAbility {

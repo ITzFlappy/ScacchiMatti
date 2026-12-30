@@ -1,4 +1,5 @@
-import type { DragEvent, KeyboardEvent } from 'react';
+import { useState, type DragEvent, type KeyboardEvent } from 'react';
+import { Shield } from 'lucide-react';
 import { SQUARES, type Square } from 'chess.js';
 import {
   PIECE_ICONS,
@@ -29,6 +30,9 @@ interface ChessBoardProps {
 }
 
 const DRAG_DATA_TYPE = 'application/x-chess-square';
+const ARROW_STEPS: Record<string, [number, number]> = {
+  ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1]
+};
 const VALID_SQUARES = new Set<Square>(SQUARES);
 
 export function ChessBoard({
@@ -49,6 +53,7 @@ export function ChessBoard({
   shieldedSquares = []
 }: ChessBoardProps) {
   const squares = buildBoardSquares(orientation);
+  const [focusedSquare, setFocusedSquare] = useState<Square | null>(null);
   const legalTargetSet = new Set(legalTargets);
   const censoredSet = new Set(censoredSquares);
   const goldenSet = new Set(goldenSquares);
@@ -77,9 +82,16 @@ export function ChessBoard({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, square: Square) {
-    if (event.key === 'Enter' || event.key === ' ') {
+    const step = ARROW_STEPS[event.key];
+    if (step) {
       event.preventDefault();
-      onSquareClick(square);
+      const index = squares.indexOf(square);
+      const row = Math.floor(index / 8) + step[0];
+      const column = (index % 8) + step[1];
+      if (row >= 0 && row < 8 && column >= 0 && column < 8) {
+        const target = squares[row * 8 + column];
+        event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-square="${target}"]`)?.focus();
+      }
     }
 
     if (event.key === 'Escape') {
@@ -88,7 +100,7 @@ export function ChessBoard({
   }
 
   return (
-    <div className="chess-board" role="group" aria-label="Scacchiera interattiva">
+    <div className="chess-board" role="group" aria-label="Scacchiera interattiva" aria-description="Usa le frecce per spostarti, Invio o Spazio per scegliere una casella, Escape per deselezionare.">
       {squares.map((square, index) => {
         const piece = pieces.get(square);
         const isSelected = selectedSquare === square;
@@ -100,14 +112,23 @@ export function ChessBoard({
         const isGolden = goldenSet.has(square);
         const isPendingReinforcement = pendingReinforcementSet.has(square);
         const isShielded = shieldedSet.has(square);
+        const description = [
+          isPendingReinforcement ? 'Seleziona di nuovo la casella per rimuovere il rinforzo' : '',
+          isCheck ? 'Re sotto scacco' : '',
+          isLastMove ? 'Ultima mossa' : '',
+          isShielded ? 'Protetto da Scudo Reale' : ''
+        ].filter(Boolean).join('. ');
         const squareTone = isLightSquare(square) ? 'light' : 'dark';
         const showRank = index % 8 === 0;
         const showFile = index >= 56;
 
         return (
           <button
-            aria-label={buildSquareLabel(square, piece, isLegalTarget, isCensored, isGolden)}
-            aria-pressed={isSelected ? true : undefined}
+            aria-description={description || undefined}
+            aria-label={isPendingReinforcement
+              ? `Casella ${square}, pedone di rinforzo provvisorio`
+              : buildSquareLabel(square, piece, isLegalTarget, isCensored, isGolden)}
+            aria-pressed={isSelected || isPendingReinforcement ? true : undefined}
             className={[
               'board-square',
               `board-square-${squareTone}`,
@@ -124,6 +145,8 @@ export function ChessBoard({
             data-square={square}
             key={square}
             onClick={() => onSquareClick(square)}
+            onFocus={() => setFocusedSquare(square)}
+            tabIndex={square === (focusedSquare ?? squares[0]) ? 0 : -1}
             onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => handleDrop(event, square)}
             onKeyDown={(event) => handleKeyDown(event, square)}
@@ -133,6 +156,10 @@ export function ChessBoard({
             {showFile ? <span className="coord coord-file">{square[0]}</span> : null}
             {isLegalTarget ? <span className={piece ? 'target-ring' : 'target-dot'} aria-hidden="true" /> : null}
             {isPendingReinforcement ? <span className="reinforcement-ghost" aria-hidden="true">♙</span> : null}
+            {isLastMove ? <span className="square-last-marker" aria-hidden="true" /> : null}
+            {isCheck || isInvalid ? <span className="square-alert" aria-hidden="true">{isCheck ? '!' : '×'}</span> : null}
+            {isShielded ? <span className="square-perk square-shield" aria-hidden="true"><Shield size="1em" /></span> : null}
+            {isGolden && !isCensored ? <span className="square-perk square-upgrade" aria-hidden="true">★</span> : null}
             {piece ? (
               <span
                 className={['piece', `piece-${piece.color}`, isGolden ? 'piece-golden' : '']

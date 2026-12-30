@@ -13,6 +13,7 @@ import { chooseAiMove } from '../ai/chessEngine';
 import type { GameMode } from '../modes/types';
 import { getAbilityDefinition } from '../modes/scacchiMatti/abilityRegistry';
 import {
+  countBlackMoves,
   createAbilityCycle,
   createInitialAbilityState,
   getTurnsUntilNextRoll,
@@ -26,6 +27,7 @@ import type {
   ActiveAbility,
   RoyalDiceRoll
 } from '../modes/scacchiMatti/scacchiMattiTypes';
+import { getAbilityMoves, inCheck, isAbilityGameOver, legalBoardMoves, moveMarkerSquares, positionStatus } from '../modes/scacchiMatti/specialMoves';
 import {
   AI_COLOR,
   DEFAULT_DIFFICULTY,
@@ -40,7 +42,8 @@ import {
   type MatchClock,
   type MoveHistory,
   type PendingPromotion,
-  type RiggedTurnTimer
+  type RiggedTurnTimer,
+  type SpecialMove
 } from '../types';
 import { findKingSquare, getPieceMap } from '../utils/board';
 
@@ -54,26 +57,44 @@ const RIGGED_TIME_THRESHOLD_SECONDS = 180;
 const RIGGED_TIME_PENALTY_SECONDS = 600;
 const ROYAL_DICE_ANIMATION_MS = 1500;
 
-interface UseChessGameOptions {
-  mode?: GameMode;
+interface PositionSnapshot {
+  readonly fen: string;
+  readonly abilities: AbilityCycleState | null;
 }
 
-export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
+interface UseChessGameOptions {
+  mode?: GameMode;
+  isPlaying?: boolean;
+}
+
+export function useChessGame({ mode = 'standard', isPlaying = true }: UseChessGameOptions = {}) {
   const gameRef = useRef(new Chess());
+  const previousSegmentsRef = useRef<{
+    game: Chess;
+    moves: MoveHistory;
+    abilities: AbilityCycleState | null;
+    specialMove?: SpecialMove;
+  }[]>([]);
+  const shieldCancellationsRef = useRef<{ moveCount: number; abilities: AbilityCycleState }[]>([]);
   const invalidTimerRef = useRef<number | null>(null);
+  const turnEffectsRef = useRef(new Map<number, {
+    dice: Record<Color, number>;
+    rollKey: string | null;
+    abilities: AbilityCycleState;
+  }>());
   const diceTimerRef = useRef<number | null>(null);
   const diceRollKeyRef = useRef<string | null>(null);
   const [fen, setFen] = useState(gameRef.current.fen());
-  const [positionSnapshots, setPositionSnapshots] = useState<string[]>(() => [gameRef.current.fen()]);
+  const [positionSnapshots, setPositionSnapshots] = useState<PositionSnapshot[]>(() => [{ fen, abilities: null }]);
   const [viewedSnapshotIndex, setViewedSnapshotIndex] = useState<number | null>(null);
   const [difficulty, setDifficulty] = useState<Difficulty>(DEFAULT_DIFFICULTY);
   const [orientation, setOrientation] = useState<BoardOrientation>(PLAYER_COLOR);
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [lastMove, setLastMove] = useState<LastMove | null>(null);
+  const [moveHistory, setMoveHistory] = useState<MoveHistory>([]);
   const [invalidSquare, setInvalidSquare] = useState<Square | null>(null);
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
   const [isThinking, setIsThinking] = useState(false);
-  const [customCapturedPieces, setCustomCapturedPieces] = useState<CapturedPieces>({ white: [], black: [] });
   const [clock, setClock] = useState<MatchClock>({
     elapsed: { w: 0, b: 0 },
     bonus: { w: 0, b: 0 }
@@ -84,22 +105,28 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
   const [diceExtraTurns, setDiceExtraTurns] = useState<Record<Color, number>>({ w: 0, b: 0 });
   const [turnElapsedSeconds, setTurnElapsedSeconds] = useState(0);
   const turnStartedAtRef = useRef(Date.now());
+  const clockSessionRef = useRef(0);
+  const uncountedTimeRef = useRef<Record<Color, number>>({ w: 0, b: 0 });
 
   const currentSnapshotIndex = positionSnapshots.length - 1;
   const resolvedViewedSnapshotIndex = viewedSnapshotIndex ?? currentSnapshotIndex;
   const isViewingHistory = resolvedViewedSnapshotIndex < currentSnapshotIndex;
-  const displayFen = isViewingHistory ? positionSnapshots[resolvedViewedSnapshotIndex] : fen;
+  const historicalPosition = isViewingHistory ? positionSnapshots[resolvedViewedSnapshotIndex] : null;
+  const displayFen = historicalPosition?.fen ?? fen;
+  const displayAbilities = historicalPosition ? historicalPosition.abilities : abilityState;
   const game = useMemo(() => new Chess(displayFen, { skipValidation: true }), [displayFen]);
   const pieces = useMemo(() => getPieceMap(game), [game]);
-  const moveHistory = useMemo(() => gameRef.current.history({ verbose: true }) as MoveHistory, [fen]);
   const isScacchiMatti = mode === 'scacchiMatti';
   const isAbilityRevealActive = isScacchiMatti && Boolean(abilityState?.revealSecondsLeft);
   const isAbilityRevealPending = isScacchiMatti && Boolean(abilityState?.revealDelaySecondsLeft);
+  const abilitiesActive = !isAbilityRevealPending && !isAbilityRevealActive;
   const pendingAbilityChoice = abilityState?.pendingChoice ?? null;
   const activeTurn = gameRef.current.turn();
   const activeTurnAbility = abilityState?.active[activeTurn] ?? null;
+  const liveGame = gameRef.current;
+  const { over: isGameOver, mate, stalemate, check } = positionStatus(liveGame, abilityState);
   const riggedTurnTimer: RiggedTurnTimer | null =
-    activeTurnAbility?.definition.id === 'rigged_time'
+    !isGameOver && abilitiesActive && activeTurnAbility?.definition.id === 'rigged_time'
       ? {
           color: activeTurn,
           seconds: turnElapsedSeconds,
@@ -116,19 +143,19 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
     !isAbilityRevealPending &&
     !pendingAbilityChoice &&
     !abilityState?.diceRoll &&
-    !game.isGameOver() &&
+    !isGameOver &&
     gameRef.current.turn() === PLAYER_COLOR;
 
   const abilityChoiceTargets = useMemo(() => {
-    if (!pendingAbilityChoice || pendingAbilityChoice.color !== PLAYER_COLOR) {
+    if (isViewingHistory || !pendingAbilityChoice || pendingAbilityChoice.color !== PLAYER_COLOR) {
       return [];
     }
 
-    return getAbilityChoiceTargets(game, pendingAbilityChoice);
-  }, [game, pendingAbilityChoice]);
+    return getAbilityChoiceTargets(game, pendingAbilityChoice, abilityState);
+  }, [abilityState, game, isViewingHistory, pendingAbilityChoice]);
 
   const pendingReinforcementSquares =
-    pendingAbilityChoice?.abilityId === 'reinforcements' ? pendingAbilityChoice.selectedSquares : [];
+    !isViewingHistory && pendingAbilityChoice?.abilityId === 'reinforcements' ? pendingAbilityChoice.selectedSquares : [];
 
   const legalTargets = useMemo(() => {
     if (pendingAbilityChoice?.color === PLAYER_COLOR) {
@@ -145,33 +172,29 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
       return [];
     }
 
-    const standardTargets = game.moves({ square: selectedSquare, verbose: true }).map((move) => move.to);
+    const standardTargets = legalBoardMoves(game, abilityState, selectedSquare).map((move) => move.to);
 
-    if (abilityState?.goldenPawns.includes(selectedSquare)) {
-      return [...new Set([...standardTargets, ...getGoldenPawnTargets(game, selectedSquare)])];
-    }
-
-    return standardTargets;
-  }, [abilityChoiceTargets, abilityState?.goldenPawns, canPlayerInteract, game, pendingAbilityChoice, selectedSquare]);
+    return [...standardTargets, ...getAbilityMoves(game, abilityState, selectedSquare).map(({ to }) => to)];
+  }, [abilityChoiceTargets, abilityState, canPlayerInteract, game, pendingAbilityChoice, selectedSquare]);
 
   const censoredSquares = useMemo(() => {
-    if (!isScacchiMatti || abilityState?.active.b?.definition.id !== 'black_fog') {
+    if (!abilitiesActive || !isScacchiMatti || abilityState?.active.b?.definition.id !== 'black_fog') {
       return [];
     }
 
     return [...pieces.values()]
       .filter((piece) => piece.color === AI_COLOR)
       .map((piece) => piece.square);
-  }, [abilityState?.active.b, isScacchiMatti, pieces]);
+  }, [abilitiesActive, abilityState?.active.b, isScacchiMatti, pieces]);
 
   const upgradedSquares = useMemo(() => {
-    if (!isScacchiMatti || !abilityState) {
-      return abilityState?.goldenPawns ?? [];
+    if ((!isViewingHistory && !abilitiesActive) || !isScacchiMatti || !displayAbilities) {
+      return [];
     }
 
-    const upgraded = new Set<Square>(abilityState.goldenPawns);
+    const upgraded = new Set<Square>(displayAbilities.goldenPawns);
 
-    for (const activeAbility of Object.values(abilityState.active)) {
+    for (const activeAbility of Object.values(displayAbilities.active)) {
       if (!activeAbility) {
         continue;
       }
@@ -190,43 +213,33 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
     }
 
     return [...upgraded];
-  }, [abilityState, isScacchiMatti, pieces]);
+  }, [abilitiesActive, displayAbilities, isScacchiMatti, isViewingHistory, pieces]);
 
   const capturedPieces = useMemo<CapturedPieces>(() => {
-    const captured: CapturedPieces = {
-      white: [...customCapturedPieces.white],
-      black: [...customCapturedPieces.black]
-    };
+    const captured: CapturedPieces = { white: [], black: [] };
 
     for (const move of moveHistory) {
-      if (!move.captured) {
-        continue;
-      }
-
-      if (move.color === PLAYER_COLOR) {
-        captured.white.push(move.captured);
-      } else {
-        captured.black.push(move.captured);
-      }
+      const pieces = 'captureSquares' in move ? move.captures : move.captured ? [move.captured] : [];
+      captured[move.color === PLAYER_COLOR ? 'white' : 'black'].push(...pieces);
     }
 
     return captured;
-  }, [customCapturedPieces, moveHistory]);
+  }, [moveHistory]);
 
   const checkSquare = useMemo(() => {
-    if (!game.isCheck()) {
+    if (!(isViewingHistory ? inCheck(game, displayAbilities) : check)) {
       return null;
     }
 
     return findKingSquare(game, game.turn());
-  }, [game]);
+  }, [game, check, displayAbilities, isViewingHistory]);
 
   const status = useMemo<GameStatus>(() => {
     const difficultyLabel =
       DIFFICULTY_OPTIONS.find((option) => option.value === difficulty)?.label ?? 'Media';
 
-    if (game.isCheckmate()) {
-      const playerWon = game.turn() === AI_COLOR;
+    if (mate) {
+      const playerWon = activeTurn === AI_COLOR;
 
       return {
         tone: playerWon ? 'success' : 'danger',
@@ -235,7 +248,7 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
       };
     }
 
-    if (game.isStalemate()) {
+    if (stalemate) {
       return {
         tone: 'draw',
         label: 'Stallo',
@@ -243,7 +256,7 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
       };
     }
 
-    if (game.isDraw()) {
+    if (isGameOver && liveGame.isDraw()) {
       return {
         tone: 'draw',
         label: 'Patta',
@@ -259,58 +272,149 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
       };
     }
 
-    if (game.isCheck()) {
+    if (check) {
       return {
         tone: 'warning',
         label: 'Scacco',
-        detail: game.turn() === PLAYER_COLOR ? 'Il tuo re e sotto attacco.' : 'Il re nero e sotto attacco.'
+        detail: activeTurn === PLAYER_COLOR ? 'Il tuo re e sotto attacco.' : 'Il re nero e sotto attacco.'
       };
     }
 
     return {
       tone: 'ready',
-      label: game.turn() === PLAYER_COLOR ? 'Tocca a te' : 'Turno AI',
+      label: activeTurn === PLAYER_COLOR ? 'Tocca a te' : 'Turno AI',
       detail: `Difficolta ${difficultyLabel} attiva.`
     };
-  }, [difficulty, game, isThinking]);
+  }, [activeTurn, difficulty, fen, isGameOver, isThinking, liveGame, mate, stalemate, check]);
 
   const recordPositionSnapshot = useCallback((nextFen: string) => {
     setPositionSnapshots((current) => {
-      if (current[current.length - 1] === nextFen) {
+      if (fen === nextFen) {
         return current;
       }
 
-      return [...current, nextFen];
+      // Freeze the departing position only now: shield and pawn choices
+      // can change its markers without changing the FEN or adding a move.
+      return [
+        ...current.slice(0, -1),
+        { fen, abilities: abilityState },
+        { fen: nextFen, abilities: null }
+      ];
     });
     setViewedSnapshotIndex(null);
-  }, []);
+  }, [abilityState, fen]);
 
   const syncFromGame = useCallback(
     ({ recordSnapshot = true }: { recordSnapshot?: boolean } = {}) => {
-    const currentGame = gameRef.current;
-    const history = currentGame.history({ verbose: true }) as MoveHistory;
-    const latestMove = history[history.length - 1];
-    const nextFen = currentGame.fen();
+      const currentGame = gameRef.current;
+      const history = [
+        ...previousSegmentsRef.current.flatMap(({ moves, specialMove }) => specialMove ? [...moves, specialMove] : moves),
+        ...currentGame.history({ verbose: true })
+      ];
+      const latestMove = [...history].reverse().find(({ san }) => san !== '--');
+      const nextFen = currentGame.fen();
+      // chess.js regenerates SAN from the underlying pawns. Keep prior variant
+      // annotations and calculate the new suffix against the actual attack map.
+      let resultingAbilities = abilityState;
+      if (mode === 'scacchiMatti') {
+        const priorCount = Math.min(moveHistory.length, history.length);
+        for (let index = 0; index < priorCount; index++) history[index] = moveHistory[index];
+        if (abilityState && latestMove && history.length > priorCount &&
+            history[history.length - 1] === latestMove &&
+            (abilityState.goldenPawns.length || 'captureSquares' in latestMove)) {
+          const captures: Square[] = 'captureSquares' in latestMove ? latestMove.captureSquares
+            : latestMove.isEnPassant() ? [`${latestMove.to[0]}${latestMove.from[1]}` as Square] : [];
+          const goldenPawns = moveMarkerSquares(abilityState.goldenPawns, latestMove.from, latestMove.to, captures);
+          resultingAbilities = { ...abilityState, goldenPawns };
+          const result = positionStatus(currentGame, resultingAbilities);
+          const suffix = result.mate ? '#' : result.check ? '+' : '';
+          latestMove.san = latestMove.san.replace(/[+#]$/, '') + suffix;
+        }
+      }
+      setMoveHistory(history);
 
-    setFen(nextFen);
-    if (recordSnapshot) {
-      recordPositionSnapshot(nextFen);
-    } else {
-      setViewedSnapshotIndex(null);
-    }
-    setLastMove(latestMove ? { from: latestMove.from, to: latestMove.to } : null);
+      setFen(nextFen);
+      if (recordSnapshot) {
+        recordPositionSnapshot(nextFen);
+      } else {
+        setViewedSnapshotIndex(null);
+      }
+      setLastMove(latestMove ? { from: latestMove.from, to: latestMove.to } : null);
 
-    if (
-      mode === 'scacchiMatti' &&
-      latestMove?.color === AI_COLOR &&
-      shouldRollAbilityCycle(history.length, abilityState?.cycle ?? 0)
-    ) {
-      const nextCycle = history.length / 6;
-      setAbilityState(createAbilityCycle(nextCycle, Math.floor(history.length / 2)));
-    }
+      const blackMoves = mode === 'scacchiMatti' ? countBlackMoves(history) : 0;
+      if (recordSnapshot && shouldRollAbilityCycle(blackMoves, abilityState?.cycle ?? 0) &&
+          !isAbilityGameOver(currentGame, resultingAbilities)) {
+        const nextCycle = Math.floor(blackMoves / 3);
+        setAbilityState(createAbilityCycle(nextCycle, blackMoves));
+      }
     },
-    [abilityState?.cycle, mode, recordPositionSnapshot]
+    [abilityState, mode, moveHistory, recordPositionSnapshot]
   );
+
+  const commitBoardEdit = useCallback((edit: (game: Chess) => boolean, specialMove?: SpecialMove) => {
+    const currentGame = gameRef.current;
+    const editedGame = new Chess(currentGame.fen(), { skipValidation: true });
+    if (!edit(editedGame)) {
+      return false;
+    }
+
+    // chess.js rebuilds history by undoing and replaying moves on its current board.
+    // Start a new segment so earlier moves cannot overwrite pieces placed by an ability.
+    previousSegmentsRef.current.push({
+      game: currentGame,
+      moves: currentGame.history({ verbose: true }),
+      abilities: abilityState,
+      specialMove
+    });
+    gameRef.current = new Chess(editedGame.fen(), { skipValidation: true });
+    return true;
+  }, [abilityState]);
+
+  const applyMove = useCallback((move: EngineMove | SpecialMove, moverColor: Color) => {
+    let captures: Square[] = [];
+    let markerMove: LastMove = move;
+    if ('captureSquares' in move) {
+      captures = move.captureSquares;
+      commitBoardEdit((game) => {
+        game.load(move.after, { skipValidation: true });
+        return true;
+      }, move);
+    } else {
+      const played = gameRef.current.move(move);
+      if (played.isEnPassant()) captures = [`${move.to[0]}${move.from[1]}` as Square];
+      // Only the rook can carry a shield during castling. chess.js reports the king's path.
+      if (played.isKingsideCastle() || played.isQueensideCastle()) {
+        const rank = played.color === 'w' ? '1' : '8';
+        markerMove = played.isKingsideCastle()
+          ? { from: `h${rank}`, to: `f${rank}` }
+          : { from: `a${rank}`, to: `d${rank}` };
+      }
+    }
+
+    if (abilityState) {
+      // React state is immutable. Keep the entire pre-move state, including empty
+      // marker lists and the activation flags that belong to this position.
+      turnEffectsRef.current.set(moveHistory.length, {
+        dice: diceExtraTurns,
+        rollKey: diceRollKeyRef.current,
+        abilities: abilityState
+      });
+    }
+    const { from, to } = markerMove;
+    const afterMove = abilityState && {
+      ...abilityState,
+      shieldBlock: undefined,
+      noChoiceTargets: false,
+      shieldedSquares: moveMarkerSquares(abilityState.shieldedSquares, from, to, captures),
+      goldenPawns: moveMarkerSquares(abilityState.goldenPawns, from, to, captures)
+    };
+    if (afterMove) setAbilityState(afterMove);
+    if (consumeDiceExtraTurnIfNeeded(gameRef.current, moverColor, diceExtraTurns, setDiceExtraTurns, afterMove)) {
+      // The full FEN already identifies this turn, even if a reveal changes the cycle.
+      diceRollKeyRef.current = gameRef.current.fen();
+    }
+    chargeRiggedTimeIfNeeded(moverColor, abilityState, turnStartedAtRef, setClock);
+  }, [abilityState, commitBoardEdit, diceExtraTurns, moveHistory.length]);
 
   const markInvalidMove = useCallback((square: Square) => {
     setInvalidSquare(square);
@@ -324,23 +428,36 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
     }, 260);
   }, []);
 
+  const cancelShieldedCapture = useCallback((move: EngineMove | SpecialMove) => {
+    if (!abilityState) return false;
+
+    const game = gameRef.current;
+    const doubleShield = 'captureSquares' in move ? move.blockedByShield : undefined;
+    const shield = doubleShield ?? getShieldedVictim(game, move, abilityState, game.turn());
+    if (!shield) return false;
+
+    // No move was played. The same side chooses again with the protection removed.
+    shieldCancellationsRef.current.push({ moveCount: moveHistory.length, abilities: abilityState });
+    setAbilityState({
+      ...abilityState,
+      shieldedSquares: abilityState.shieldedSquares.filter((square) => square !== shield),
+      shieldBlock: doubleShield ? 'double' : check ? 'reply' : 'single'
+    });
+    return true;
+  }, [abilityState, check, moveHistory.length]);
+
   const commitMove = useCallback(
-    (move: EngineMove) => {
+    (move: EngineMove | SpecialMove) => {
       try {
         const moverColor = gameRef.current.turn();
-
-        if (isShieldedCapture(gameRef.current, move, abilityState, moverColor)) {
-          consumeShield(move.to, setAbilityState);
-          markInvalidMove(move.to);
+        if (cancelShieldedCapture(move)) {
+          setPendingPromotion(null);
+          if ('captureSquares' in move && move.blockedByShield) setSelectedSquare(null);
+          else markInvalidMove(move.to);
           return false;
         }
 
-        gameRef.current.move(move);
-        moveAttachedMarkers(move.from, move.to, setAbilityState);
-        if (consumeDiceExtraTurnIfNeeded(gameRef.current, moverColor, diceExtraTurns, setDiceExtraTurns)) {
-          diceRollKeyRef.current = createRoyalDiceRollKey(abilityState?.cycle ?? 0, gameRef.current.fen(), moverColor);
-        }
-        chargeRiggedTimeIfNeeded(moverColor, abilityState, turnStartedAtRef, setClock);
+        applyMove(move, moverColor);
         turnStartedAtRef.current = Date.now();
         setTurnElapsedSeconds(0);
         setSelectedSquare(null);
@@ -352,10 +469,10 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
         return false;
       }
     },
-    [abilityState, diceExtraTurns, markInvalidMove, syncFromGame]
+    [applyMove, cancelShieldedCapture, markInvalidMove, syncFromGame]
   );
 
-  const completeAbilityChoice = useCallback((color: Color, notice: string) => {
+  const completeAbilityChoice = useCallback((color: Color, notice: string, noChoiceTargets = false) => {
     setAbilityState((current) => {
       if (!current) {
         return current;
@@ -365,6 +482,7 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
         ...current,
         active: markAbilityActivated(current.active, color),
         pendingChoice: null,
+        noChoiceTargets,
         notice
       };
     });
@@ -381,13 +499,14 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
         choice.selectedSquares.length === 3 &&
         choice.selectedSquares.every((square) => isSafeReinforcementSquare(currentGame, square, color))
       ) {
-        for (const square of choice.selectedSquares) {
-          if (!currentGame.get(square)) {
-            currentGame.put({ type: 'p', color }, square);
+        commitBoardEdit((game) => {
+          for (const square of choice.selectedSquares) {
+            game.put({ type: 'p', color }, square);
           }
-        }
+          return true;
+        });
 
-        const nextFen = currentGame.fen();
+        const nextFen = gameRef.current.fen();
         setFen(nextFen);
         recordPositionSnapshot(nextFen);
         completeAbilityChoice(color, `${formatColorLabel(color)} schiera 3 pedoni di rinforzo.`);
@@ -429,8 +548,8 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
       if (abilityId === 'shadow_swap' && choice.selectedSquares.length === 2) {
         const [first, second] = choice.selectedSquares;
 
-        if (swapPiecesIfSafe(currentGame, first, second, color)) {
-          const nextFen = currentGame.fen();
+        if (commitBoardEdit((game) => swapPiecesIfSafe(game, first, second, color, abilityState))) {
+          const nextFen = gameRef.current.fen();
           setFen(nextFen);
           recordPositionSnapshot(nextFen);
           completeAbilityChoice(color, `${formatColorLabel(color)} esegue uno Scambio d'Ombra.`);
@@ -440,15 +559,10 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
 
       return false;
     },
-    [completeAbilityChoice, recordPositionSnapshot]
+    [abilityState, commitBoardEdit, completeAbilityChoice, recordPositionSnapshot]
   );
 
-  const openAbilityChoice = useCallback((activeAbility: ActiveAbility) => {
-    const draftOptions =
-      activeAbility.definition.id === 'arcane_draft'
-        ? rollDraftOptions(activeAbility.definition.id)
-        : undefined;
-
+  const openAbilityChoice = useCallback((activeAbility: ActiveAbility, draftOptions?: AbilityId[]) => {
     setAbilityState((current) =>
       current
         ? {
@@ -468,12 +582,15 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
 
   const selectDraftAbility = useCallback(
     (abilityId: AbilityId) => {
-      if (!abilityState?.pendingChoice || abilityState.pendingChoice.abilityId !== 'arcane_draft') {
+      const choice = abilityState?.pendingChoice;
+      if (choice?.abilityId !== 'arcane_draft' || !choice.draftOptions?.includes(abilityId)) {
         return;
       }
 
-      const color = abilityState.pendingChoice.color;
+      const color = choice.color;
       const definition = getAbilityDefinition(abilityId);
+      const draftAbility = { definition, color, cycle: choice.cycle, activated: false };
+      const canApply = !definition.requiresChoice || Boolean(createAutomaticChoice(gameRef.current, draftAbility, abilityState));
 
       setAbilityState((current) => {
         if (!current) {
@@ -483,17 +600,15 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
         const nextActive = {
           ...current.active,
           [color]: {
-            definition,
-            color,
-            cycle: current.cycle,
-            activated: false
+            ...draftAbility,
+            activated: !canApply
           }
         };
 
         return {
           ...current,
           active: nextActive,
-          pendingChoice: definition.requiresChoice
+          pendingChoice: canApply && definition.requiresChoice
             ? {
                 color,
                 abilityId,
@@ -501,13 +616,16 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
                 selectedSquares: []
               }
             : null,
-          notice: definition.requiresChoice
+          noChoiceTargets: !canApply,
+          notice: !canApply
+            ? `${formatColorLabel(color)} non ha bersagli validi per ${definition.title}.`
+            : definition.requiresChoice
             ? `${formatColorLabel(color)} sceglie ${definition.title}. Bonus scelta +5s.`
             : `${formatColorLabel(color)} sceglie ${definition.title}.`
         };
       });
     },
-    [abilityState?.pendingChoice]
+    [abilityState]
   );
 
   const handleAbilitySquareClick = useCallback(
@@ -537,7 +655,11 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
 
       if (
         isThinking ||
-        currentGame.isGameOver() ||
+        isViewingHistory ||
+        !abilitiesActive ||
+        pendingAbilityChoice ||
+        abilityState?.diceRoll ||
+        isAbilityGameOver(currentGame, abilityState) ||
         currentGame.turn() !== PLAYER_COLOR ||
         (pendingPromotion && !promotion)
       ) {
@@ -551,40 +673,13 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
         return false;
       }
 
-      const legalMove = currentGame
-        .moves({ square: from, verbose: true })
+      const legalMove = legalBoardMoves(currentGame, abilityState, from)
         .find((move) => move.to === to && (!promotion || move.promotion === promotion));
 
       if (!legalMove) {
-        if (abilityState?.goldenPawns.includes(from) && getGoldenPawnTargets(currentGame, from).includes(to)) {
-          const moverColor = currentGame.turn();
-          if (isShieldedCapture(currentGame, { from, to }, abilityState, moverColor)) {
-            consumeShield(to, setAbilityState);
-            markInvalidMove(to);
-            return false;
-          }
-          const capturedPiece = currentGame.get(to);
-          moveGoldenPawn(currentGame, from, to);
-          if (capturedPiece) {
-            setCustomCapturedPieces((current) => ({
-              ...current,
-              [moverColor === PLAYER_COLOR ? 'white' : 'black']: [
-                ...current[moverColor === PLAYER_COLOR ? 'white' : 'black'],
-                capturedPiece.type
-              ]
-            }));
-          }
-          moveAttachedMarkers(from, to, setAbilityState);
-          if (consumeDiceExtraTurnIfNeeded(currentGame, moverColor, diceExtraTurns, setDiceExtraTurns)) {
-            diceRollKeyRef.current = createRoyalDiceRollKey(abilityState?.cycle ?? 0, currentGame.fen(), moverColor);
-          }
-          setSelectedSquare(null);
-          setPendingPromotion(null);
-          chargeRiggedTimeIfNeeded(moverColor, abilityState, turnStartedAtRef, setClock);
-          turnStartedAtRef.current = Date.now();
-          setTurnElapsedSeconds(0);
-          syncFromGame();
-          return true;
+        const specialMove = getAbilityMoves(currentGame, abilityState, from).find((move) => move.to === to);
+        if (specialMove) {
+          return commitMove(specialMove);
         }
 
         markInvalidMove(to);
@@ -602,7 +697,7 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
         promotion: promotion ?? legalMove.promotion
       });
     },
-    [abilityState, commitMove, diceExtraTurns, isThinking, markInvalidMove, pendingPromotion, syncFromGame]
+    [abilitiesActive, abilityState, commitMove, isThinking, isViewingHistory, markInvalidMove, pendingAbilityChoice, pendingPromotion]
   );
 
   const handleSquareClick = useCallback(
@@ -681,16 +776,21 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
     }
     diceRollKeyRef.current = null;
     gameRef.current = new Chess();
+    previousSegmentsRef.current = [];
+    shieldCancellationsRef.current = [];
+    turnEffectsRef.current.clear();
     const initialFen = gameRef.current.fen();
     setFen(initialFen);
-    setPositionSnapshots([initialFen]);
+    setPositionSnapshots([{ fen: initialFen, abilities: null }]);
     setViewedSnapshotIndex(null);
     setSelectedSquare(null);
     setLastMove(null);
+    setMoveHistory([]);
     setInvalidSquare(null);
     setPendingPromotion(null);
     setIsThinking(false);
-    setCustomCapturedPieces({ white: [], black: [] });
+    clockSessionRef.current += 1;
+    uncountedTimeRef.current = { w: 0, b: 0 };
     setClock({ elapsed: { w: 0, b: 0 }, bonus: { w: 0, b: 0 } });
     setDiceExtraTurns({ w: 0, b: 0 });
     setTurnElapsedSeconds(0);
@@ -699,22 +799,75 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
   }, [mode]);
 
   const undoLastTurn = useCallback(() => {
-    const currentGame = gameRef.current;
-
-    if (isThinking || currentGame.history().length === 0) {
+    if (isThinking || moveHistory.length === 0) {
       return;
     }
 
-    currentGame.undo();
+    const cancellations = shieldCancellationsRef.current;
+    const latestCancellation = cancellations[cancellations.length - 1];
+    if (latestCancellation?.moveCount === moveHistory.length && gameRef.current.turn() === PLAYER_COLOR) {
+      cancellations.pop();
+      setAbilityState(latestCancellation.abilities);
+      setSelectedSquare(null);
+      setViewedSnapshotIndex(null);
+      return;
+    }
 
-    if (currentGame.turn() === AI_COLOR && currentGame.history().length > 0) {
-      currentGame.undo();
+    let restoredAbilities = abilityState;
+    let remainingMoves = moveHistory.length;
+
+    function undoMove() {
+      let undoneMove = gameRef.current.undo();
+      while (!undoneMove) {
+        const previousSegment = previousSegmentsRef.current.pop();
+        if (!previousSegment) {
+          return;
+        }
+        gameRef.current = previousSegment.game;
+        restoredAbilities = previousSegment.abilities;
+        if (previousSegment.specialMove) {
+          break;
+        }
+        undoneMove = gameRef.current.undo();
+      }
+      remainingMoves -= 1;
+      while (cancellations.length && cancellations[cancellations.length - 1].moveCount > remainingMoves) {
+        cancellations.pop();
+      }
+    }
+
+    // A dice bonus inserts a technical null move. Undo through the last real white move.
+    do {
+      const before = remainingMoves;
+      undoMove();
+      if (remainingMoves === before) break;
+    } while (remainingMoves > 0 && (gameRef.current.turn() === AI_COLOR || moveHistory[remainingMoves].san === '--'));
+
+    const effects = turnEffectsRef.current.get(remainingMoves);
+    if (diceTimerRef.current !== null) window.clearTimeout(diceTimerRef.current);
+    diceTimerRef.current = null;
+    diceRollKeyRef.current = effects?.rollKey ?? null;
+    setDiceExtraTurns(effects?.dice ?? { w: 0, b: 0 });
+    if (effects) {
+      restoredAbilities = effects.abilities;
+    }
+    for (const index of turnEffectsRef.current.keys()) {
+      if (index >= remainingMoves) turnEffectsRef.current.delete(index);
+    }
+
+    if (restoredAbilities !== abilityState) {
+      setAbilityState(restoredAbilities);
     }
 
     setSelectedSquare(null);
     setPendingPromotion(null);
-    syncFromGame();
-  }, [isThinking, syncFromGame]);
+    const restoredFen = gameRef.current.fen();
+    setPositionSnapshots((current) => {
+      const index = current.map((snapshot) => snapshot.fen).lastIndexOf(restoredFen);
+      return index >= 0 ? current.slice(0, index + 1) : [...current, { fen: restoredFen, abilities: null }];
+    });
+    syncFromGame({ recordSnapshot: false });
+  }, [abilityState, isThinking, moveHistory, syncFromGame]);
 
   const goToPreviousPosition = useCallback(() => {
     setSelectedSquare(null);
@@ -742,7 +895,7 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
 
     if (
       currentGame.turn() !== AI_COLOR ||
-      currentGame.isGameOver() ||
+      isAbilityGameOver(currentGame, abilityState) ||
       pendingPromotion ||
       isAbilityRevealActive ||
       isAbilityRevealPending ||
@@ -763,27 +916,17 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
 
       const activeGame = gameRef.current;
 
-      if (activeGame.turn() !== AI_COLOR || activeGame.isGameOver()) {
+      if (activeGame.turn() !== AI_COLOR || isAbilityGameOver(activeGame, abilityState)) {
         setIsThinking(false);
         return;
       }
 
-      const aiMove = chooseAiMove(activeGame.fen(), difficulty);
+      const aiMove = chooseAiMove(activeGame.fen(), difficulty, getAbilityMoves(activeGame, abilityState), abilityState);
 
       if (aiMove) {
-        const moverColor = activeGame.turn();
-        if (isShieldedCapture(activeGame, aiMove, abilityState, AI_COLOR)) {
-          consumeShield(aiMove.to, setAbilityState);
-          activeGame.setTurn(PLAYER_COLOR);
-          chargeRiggedTimeIfNeeded(moverColor, abilityState, turnStartedAtRef, setClock);
-        } else {
-          activeGame.move(aiMove);
-          moveAttachedMarkers(aiMove.from, aiMove.to, setAbilityState);
-          if (consumeDiceExtraTurnIfNeeded(activeGame, moverColor, diceExtraTurns, setDiceExtraTurns)) {
-            diceRollKeyRef.current = createRoyalDiceRollKey(abilityState?.cycle ?? 0, activeGame.fen(), moverColor);
-          }
-          chargeRiggedTimeIfNeeded(moverColor, abilityState, turnStartedAtRef, setClock);
-        }
+        // The changed ability state schedules one fresh AI evaluation on the same FEN.
+        if (cancelShieldedCapture(aiMove)) return;
+        applyMove(aiMove, activeGame.turn());
       }
 
       turnStartedAtRef.current = Date.now();
@@ -798,11 +941,13 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
     };
   }, [
     abilityState,
-    diceExtraTurns,
+    applyMove,
+    cancelShieldedCapture,
     difficulty,
     fen,
     isAbilityRevealActive,
     isAbilityRevealPending,
+    moveHistory.length,
     pendingAbilityChoice,
     pendingPromotion,
     syncFromGame
@@ -880,7 +1025,7 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
       abilityState.pendingChoice ||
       abilityState.diceRoll ||
       pendingPromotion ||
-      gameRef.current.isGameOver()
+      isAbilityGameOver(gameRef.current, abilityState)
     ) {
       return;
     }
@@ -893,6 +1038,12 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
     }
 
     if (activeAbility.definition.requiresChoice) {
+      const autoChoice = createAutomaticChoice(gameRef.current, activeAbility, abilityState);
+      if (!autoChoice) {
+        completeAbilityChoice(color, `${formatColorLabel(color)} non ha bersagli validi per ${activeAbility.definition.title}.`, true);
+        return;
+      }
+
       if (color === PLAYER_COLOR) {
         setClock((current) => ({
           ...current,
@@ -901,10 +1052,10 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
             [color]: current.bonus[color] + 5
           }
         }));
-        openAbilityChoice(activeAbility);
+        openAbilityChoice(activeAbility, autoChoice.draftOptions);
       } else {
-        if (activeAbility.definition.id === 'arcane_draft') {
-          const [draftedAbilityId] = rollDraftOptions('arcane_draft');
+        const [draftedAbilityId] = autoChoice.draftOptions ?? [];
+        if (draftedAbilityId) {
           const definition = getAbilityDefinition(draftedAbilityId);
           setAbilityState((current) =>
             current
@@ -916,7 +1067,7 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
                       definition,
                       color: AI_COLOR,
                       cycle: current.cycle,
-                      activated: true
+                      activated: false
                     }
                   },
                   notice: `Nero sceglie ${definition.title} dal Draft Arcano.`
@@ -926,13 +1077,7 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
           return;
         }
 
-        const autoChoice = createAutomaticChoice(gameRef.current, activeAbility);
-
-        if (autoChoice) {
-          applyAbilityChoice(autoChoice);
-        } else {
-          completeAbilityChoice(color, `${formatColorLabel(color)} non ha bersagli validi per ${activeAbility.definition.title}.`);
-        }
+        applyAbilityChoice(autoChoice);
       }
 
       return;
@@ -959,7 +1104,7 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
       abilityState.pendingChoice ||
       abilityState.diceRoll ||
       pendingPromotion ||
-      gameRef.current.isGameOver()
+      isAbilityGameOver(gameRef.current, abilityState)
     ) {
       return;
     }
@@ -971,13 +1116,13 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
       return;
     }
 
-    const rollKey = createRoyalDiceRollKey(abilityState.cycle, fen, color);
+    const rollKey = fen;
     if (diceRollKeyRef.current === rollKey) {
       return;
     }
     diceRollKeyRef.current = rollKey;
 
-    const diceRoll = createRoyalDiceRoll(color);
+    const diceRoll = createRoyalDiceRoll(color, inCheck(gameRef.current, abilityState));
     setAbilityState((current) =>
       current
         ? {
@@ -1022,48 +1167,51 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
     return undefined;
   }, [abilityState, diceExtraTurns, fen, mode, pendingPromotion, syncFromGame]);
 
+  const ordinaryClockRunning = isPlaying && !isGameOver && !pendingPromotion && abilitiesActive &&
+    !abilityState?.diceRoll && activeTurnAbility?.definition.id !== 'rigged_time';
+  const clockSession = clockSessionRef.current;
+
   useEffect(() => {
-    if (
-      gameRef.current.isGameOver() ||
-      pendingPromotion ||
-      isAbilityRevealActive ||
-      isAbilityRevealPending ||
-      abilityState?.diceRoll
-    ) {
+    if (!ordinaryClockRunning) {
       return;
     }
 
-    const timerId = window.setInterval(() => {
-      const turn = gameRef.current.turn();
-      const activeAbility = abilityState?.active[turn];
-
-      if (activeAbility?.definition.id === 'rigged_time') {
+    let lastTick = Date.now();
+    const chargeElapsedTime = () => {
+      if (clockSessionRef.current !== clockSession) {
         return;
       }
 
-      setClock((current) => {
-        if (current.bonus[turn] > 0) {
-          return {
-            ...current,
-            bonus: {
-              ...current.bonus,
-              [turn]: current.bonus[turn] - 1
-            }
-          };
-        }
+      const now = Date.now();
+      const elapsed = uncountedTimeRef.current[activeTurn] + Math.max(0, now - lastTick);
+      lastTick = now;
+      const seconds = Math.floor(elapsed / 1000);
+      uncountedTimeRef.current[activeTurn] = elapsed % 1000;
+      if (!seconds) return;
 
+      setClock((current) => {
+        const bonusUsed = Math.min(current.bonus[activeTurn], seconds);
         return {
-          ...current,
+          bonus: { ...current.bonus, [activeTurn]: current.bonus[activeTurn] - bonusUsed },
           elapsed: {
             ...current.elapsed,
-            [turn]: current.elapsed[turn] + 1
+            [activeTurn]: current.elapsed[activeTurn] + seconds - bonusUsed
           }
         };
       });
-    }, 1000);
+    };
 
-    return () => window.clearInterval(timerId);
-  }, [abilityState, isAbilityRevealActive, isAbilityRevealPending, pendingPromotion]);
+    function tick() {
+      chargeElapsedTime();
+      nextTick = window.setTimeout(tick, 1000 - uncountedTimeRef.current[activeTurn]);
+    }
+    let nextTick = window.setTimeout(tick, 1000 - uncountedTimeRef.current[activeTurn]);
+
+    return () => {
+      window.clearTimeout(nextTick);
+      chargeElapsedTime();
+    };
+  }, [activeTurn, clockSession, ordinaryClockRunning]);
 
   useEffect(() => {
     const timerId = window.setInterval(() => {
@@ -1103,6 +1251,7 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
     goToPreviousPosition,
     handleSquareClick,
     invalidSquare,
+    isGameOver,
     isViewingHistory,
     isThinking,
     lastMove: isViewingHistory ? null : lastMove,
@@ -1122,7 +1271,8 @@ export function useChessGame({ mode = 'standard' }: UseChessGameOptions = {}) {
     scacchiMatti: abilityState
       ? {
           ...abilityState,
-          turnsUntilNextRoll: getTurnsUntilNextRoll(moveHistory.length)
+          shieldedSquares: displayAbilities?.shieldedSquares ?? [],
+          turnsUntilNextRoll: getTurnsUntilNextRoll(countBlackMoves(moveHistory))
         }
       : null,
     selectDraftAbility,
@@ -1152,7 +1302,9 @@ function markAbilityActivated(
   };
 }
 
-export function getAbilityChoiceTargets(game: Chess, choice: AbilityChoiceState): Square[] {
+export function getAbilityChoiceTargets(
+  game: Chess, choice: AbilityChoiceState, state: AbilityCycleState | null = null
+): Square[] {
   if (choice.abilityId === 'reinforcements') {
     return SQUARES.filter((square) => isSafeReinforcementSquare(game, square, choice.color));
   }
@@ -1172,10 +1324,16 @@ export function getAbilityChoiceTargets(game: Chess, choice: AbilityChoiceState)
   }
 
   if (choice.abilityId === 'shadow_swap') {
-    return SQUARES.filter((square) => {
+    const candidates = SQUARES.filter((square) => {
       const piece = game.get(square);
       return piece?.color === choice.color && piece.type !== 'k';
     });
+    const [first] = choice.selectedSquares;
+    if (first) {
+      return candidates.filter((square) => square === first || canSwapPieces(game, first, square, choice.color, state));
+    }
+
+    return candidates.filter((square) => candidates.some((other) => canSwapPieces(game, square, other, choice.color, state)));
   }
 
   return [];
@@ -1235,7 +1393,9 @@ function shouldResolveChoice(choice: AbilityChoiceState): boolean {
   return choice.selectedSquares.length === 1;
 }
 
-function createAutomaticChoice(game: Chess, activeAbility: ActiveAbility): AbilityChoiceState | null {
+function createAutomaticChoice(
+  game: Chess, activeAbility: ActiveAbility, state: AbilityCycleState | null
+): AbilityChoiceState | null {
   if (activeAbility.definition.id === 'arcane_draft') {
     return {
       color: activeAbility.color,
@@ -1252,24 +1412,45 @@ function createAutomaticChoice(game: Chess, activeAbility: ActiveAbility): Abili
     cycle: activeAbility.cycle,
     selectedSquares: []
   };
-  const targets = getAbilityChoiceTargets(game, choice);
+  const targets = getAbilityChoiceTargets(game, choice, state);
 
   if (activeAbility.definition.id === 'reinforcements') {
     return targets.length >= 3 ? { ...choice, selectedSquares: targets.slice(0, 3) } : null;
   }
 
   if (activeAbility.definition.id === 'shadow_swap') {
-    return targets.length >= 2 ? { ...choice, selectedSquares: targets.slice(0, 2) } : null;
+    const [first] = targets;
+    if (!first) {
+      return null;
+    }
+
+    const second = getAbilityChoiceTargets(game, { ...choice, selectedSquares: [first] }, state)
+      .find((square) => square !== first);
+    return second ? { ...choice, selectedSquares: [first, second] } : null;
   }
 
   return targets[0] ? { ...choice, selectedSquares: [targets[0]] } : null;
 }
 
-export function swapPiecesIfSafe(game: Chess, first: Square, second: Square, color: Color): boolean {
+export function swapPiecesIfSafe(
+  game: Chess, first: Square, second: Square, color: Color, state: AbilityCycleState | null = null
+): boolean {
+  if (!canSwapPieces(game, first, second, color, state)) {
+    return false;
+  }
+
+  swapPieces(game, first, second);
+  return true;
+}
+
+function canSwapPieces(
+  game: Chess, first: Square, second: Square, color: Color, state: AbilityCycleState | null
+): boolean {
   const firstPiece = game.get(first);
   const secondPiece = game.get(second);
 
   if (
+    first === second ||
     !firstPiece ||
     !secondPiece ||
     firstPiece.color !== color ||
@@ -1281,131 +1462,43 @@ export function swapPiecesIfSafe(game: Chess, first: Square, second: Square, col
   }
 
   const draft = new Chess(game.fen(), { skipValidation: true });
-  draft.remove(first);
-  draft.remove(second);
-  draft.put(secondPiece, first);
-  draft.put(firstPiece, second);
+  swapPieces(draft, first, second);
   draft.setTurn(color);
 
-  if (draft.isCheck()) {
+  if (inCheck(draft, state)) {
     return false;
   }
 
   draft.setTurn(oppositeColor(color));
-  if (draft.isCheck()) {
+  if (inCheck(draft, state)) {
     return false;
   }
 
-  if (swappedPiecesAttackOpponentQueen(draft, color, [first, second])) {
-    return false;
-  }
+  return !swappedPiecesAttackOpponentQueen(draft, color, [first, second], state);
+}
 
+function swapPieces(game: Chess, first: Square, second: Square) {
+  const firstPiece = game.get(first)!;
+  const secondPiece = game.get(second)!;
   game.remove(first);
   game.remove(second);
   game.put(secondPiece, first);
   game.put(firstPiece, second);
-  return true;
 }
 
-function swappedPiecesAttackOpponentQueen(game: Chess, color: Color, swappedSquares: Square[]): boolean {
-  const opponentQueen = game.findPiece({ type: 'q', color: oppositeColor(color) })[0];
+function swappedPiecesAttackOpponentQueen(
+  game: Chess, color: Color, swappedSquares: Square[], state: AbilityCycleState | null
+): boolean {
+  const opponentQueens = new Set(game.findPiece({ type: 'q', color: oppositeColor(color) }));
 
-  if (!opponentQueen) {
+  if (opponentQueens.size === 0) {
     return false;
   }
 
   game.setTurn(color);
   return swappedSquares.some((square) =>
-    game.moves({ square, verbose: true }).some((move) => move.to === opponentQueen)
+    legalBoardMoves(game, state, square).some((move) => opponentQueens.has(move.to))
   );
-}
-
-export function getGoldenPawnTargets(game: Chess, from: Square): Square[] {
-  const piece = game.get(from);
-
-  if (!piece || piece.type !== 'p') {
-    return [];
-  }
-
-  const directions = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-    [1, 1],
-    [1, -1],
-    [-1, 1],
-    [-1, -1]
-  ];
-  const targets: Square[] = [];
-
-  for (const [fileStep, rankStep] of directions) {
-    let file = from.charCodeAt(0) - 97 + fileStep;
-    let rank = Number(from[1]) + rankStep;
-
-    while (file >= 0 && file < 8 && rank >= 1 && rank <= 8) {
-      const target = `${String.fromCharCode(97 + file)}${rank}` as Square;
-      const targetPiece = game.get(target);
-
-      if (targetPiece?.color === piece.color) {
-        break;
-      }
-
-      if (targetPiece?.type === 'k') {
-        break;
-      }
-
-      if (isGoldenMoveSafe(game, from, target, piece.color)) {
-        targets.push(target);
-      }
-
-      if (targetPiece) {
-        break;
-      }
-
-      file += fileStep;
-      rank += rankStep;
-    }
-  }
-
-  return targets;
-}
-
-function isGoldenMoveSafe(game: Chess, from: Square, to: Square, color: Color): boolean {
-  const piece = game.get(from);
-
-  if (!piece) {
-    return false;
-  }
-
-  const draft = new Chess(game.fen(), { skipValidation: true });
-  draft.remove(from);
-  draft.remove(to);
-  draft.put(getGoldenPawnMovePiece(piece, to), to);
-  draft.setTurn(color);
-
-  return !draft.isCheck();
-}
-
-export function moveGoldenPawn(game: Chess, from: Square, to: Square): void {
-  const piece = game.get(from);
-
-  if (!piece) {
-    return;
-  }
-
-  game.remove(from);
-  game.remove(to);
-  game.put(getGoldenPawnMovePiece(piece, to), to);
-  game.setTurn(piece.color === 'w' ? 'b' : 'w');
-}
-
-function getGoldenPawnMovePiece(piece: { type: PieceSymbol; color: Color }, target: Square) {
-  if (piece.type === 'p' && ((piece.color === 'w' && target[1] === '8') || (piece.color === 'b' && target[1] === '1'))) {
-    return { type: 'q' as PieceSymbol, color: piece.color };
-  }
-
-  return piece;
 }
 
 function chargeRiggedTimeIfNeeded(
@@ -1430,65 +1523,44 @@ function chargeRiggedTimeIfNeeded(
   }));
 }
 
-function isShieldedCapture(
+function getShieldedVictim(
   game: Chess,
-  move: EngineMove,
+  move: EngineMove | SpecialMove,
   abilityState: AbilityCycleState | null,
   moverColor: Color
-): boolean {
-  if (!abilityState?.shieldedSquares.includes(move.to)) {
-    return false;
+): Square | undefined {
+  if (!abilityState?.shieldedSquares.length) return undefined;
+
+  let victim = move.to;
+  if (!('captureSquares' in move) && !game.get(move.to) &&
+      game.get(move.from)?.type === 'p' && move.from[0] !== move.to[0]) {
+    // Ordinary moves have already passed legal move generation.
+    victim = `${move.to[0]}${move.from[1]}` as Square;
   }
 
-  const target = game.get(move.to);
-  return Boolean(target && target.color !== moverColor);
-}
-
-function consumeShield(
-  square: Square,
-  setAbilityState: Dispatch<SetStateAction<AbilityCycleState | null>>
-) {
-  setAbilityState((current) =>
-    current
-      ? {
-          ...current,
-          shieldedSquares: current.shieldedSquares.filter((shieldedSquare) => shieldedSquare !== square),
-          notice: 'Scudo Reale annulla la cattura e si consuma.'
-        }
-      : current
-  );
-}
-
-function moveAttachedMarkers(
-  from: Square,
-  to: Square,
-  setAbilityState: Dispatch<SetStateAction<AbilityCycleState | null>>
-) {
-  setAbilityState((current) =>
-    current
-      ? {
-          ...current,
-          shieldedSquares: moveMarkerSquares(current.shieldedSquares, from, to),
-          goldenPawns: moveMarkerSquares(current.goldenPawns, from, to)
-        }
-      : current
-  );
-}
-
-function moveMarkerSquares(markers: Square[], from: Square, to: Square): Square[] {
-  return [...new Set(markers.filter((square) => square !== to).map((square) => (square === from ? to : square)))];
+  const target = game.get(victim);
+  if (target && target.color !== moverColor && abilityState.shieldedSquares.includes(victim)) {
+    return victim;
+  }
+  return undefined;
 }
 
 function consumeDiceExtraTurnIfNeeded(
   game: Chess,
   color: Color,
   diceExtraTurns: Record<Color, number>,
-  setDiceExtraTurns: Dispatch<SetStateAction<Record<Color, number>>>
+  setDiceExtraTurns: Dispatch<SetStateAction<Record<Color, number>>>,
+  afterMove: AbilityCycleState | null
 ) {
   if (diceExtraTurns[color] <= 0) {
     return false;
   }
 
+  // A new cycle may grant a golden pawn during a bonus sequence.
+  if (inCheck(game, afterMove)) {
+    setDiceExtraTurns((current) => ({ ...current, [color]: 0 }));
+    return false;
+  }
   game.setTurn(color);
   setDiceExtraTurns((current) => ({
     ...current,
@@ -1497,11 +1569,7 @@ function consumeDiceExtraTurnIfNeeded(
   return true;
 }
 
-function createRoyalDiceRollKey(cycle: number, fen: string, color: Color): string {
-  return `${cycle}:${fen}:${color}`;
-}
-
-function createRoyalDiceRoll(color: Color): RoyalDiceRoll {
+function createRoyalDiceRoll(color: Color, checked: boolean): RoyalDiceRoll {
   const white = rollDie();
   const black = rollDie();
   const colorRoll = color === 'w' ? white : black;
@@ -1528,7 +1596,7 @@ function createRoyalDiceRoll(color: Color): RoyalDiceRoll {
       black,
       outcome: 'extra',
       difference,
-      message: `Dado Reale: ${formatColorLabel(color)} vince e ottiene ${difference} mossa${difference === 1 ? '' : 'e'} extra.`
+      message: `Dado Reale: ${formatColorLabel(color)} vince e ottiene ${difference} ${difference === 1 ? 'mossa' : 'mosse'} extra.`
     };
   }
 
@@ -1537,9 +1605,11 @@ function createRoyalDiceRoll(color: Color): RoyalDiceRoll {
     color,
     white,
     black,
-    outcome: 'skip',
+    outcome: checked ? 'respond' : 'skip',
     difference,
-    message: `Dado Reale: ${formatColorLabel(color)} perde e salta il turno.`
+    message: checked
+      ? `Dado Reale: ${formatColorLabel(color)} perde ma deve rispondere allo scacco.`
+      : `Dado Reale: ${formatColorLabel(color)} perde e salta il turno.`
   };
 }
 

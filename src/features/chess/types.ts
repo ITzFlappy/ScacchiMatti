@@ -53,7 +53,16 @@ export interface GameStatus {
   detail: string;
 }
 
-export type MoveHistory = Move[];
+export interface SpecialMove extends EngineMove {
+  color: Color;
+  after: string;
+  san: string;
+  captures: PieceSymbol[];
+  captureSquares: Square[];
+  blockedByShield?: Square;
+}
+
+export type MoveHistory = (Move | SpecialMove)[];
 
 export const PLAYER_COLOR: Color = 'w';
 export const AI_COLOR: Color = 'b';
