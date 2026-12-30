@@ -84,6 +84,7 @@ export function useChessGame({
   const invalidTimerRef = useRef<number | null>(null);
   const turnEffectsRef = useRef(new Map<number, {
     dice: Record<Color, number>;
+    bonusMove: boolean;
     rollKey: string | null;
     abilities: AbilityCycleState;
   }>());
@@ -107,6 +108,7 @@ export function useChessGame({
   const [abilityState, setAbilityState] = useState<AbilityCycleState | null>(() =>
     mode === 'scacchiMatti' ? createInitialAbilityState() : null
   );
+  const [bonusMove, setBonusMove] = useState(false);
   const [diceExtraTurns, setDiceExtraTurns] = useState<Record<Color, number>>({ w: 0, b: 0 });
   const [turnElapsedSeconds, setTurnElapsedSeconds] = useState(0);
   const turnStartedAtRef = useRef(Date.now());
@@ -399,6 +401,7 @@ export function useChessGame({
       // marker lists and the activation flags that belong to this position.
       turnEffectsRef.current.set(moveHistory.length, {
         dice: diceExtraTurns,
+        bonusMove,
         rollKey: diceRollKeyRef.current,
         abilities: abilityState
       });
@@ -412,12 +415,14 @@ export function useChessGame({
       goldenPawns: moveMarkerSquares(abilityState.goldenPawns, from, to, captures)
     };
     if (afterMove) setAbilityState(afterMove);
-    if (consumeDiceExtraTurnIfNeeded(gameRef.current, moverColor, diceExtraTurns, setDiceExtraTurns, afterMove)) {
+    const continuing = consumeDiceExtraTurnIfNeeded(gameRef.current, moverColor, diceExtraTurns, setDiceExtraTurns, afterMove);
+    setBonusMove(continuing);
+    if (continuing) {
       // The full FEN already identifies this turn, even if a reveal changes the cycle.
       diceRollKeyRef.current = gameRef.current.fen();
     }
     chargeRiggedTimeIfNeeded(moverColor, abilityState, turnStartedAtRef, setClock);
-  }, [abilityState, commitBoardEdit, diceExtraTurns, moveHistory.length]);
+  }, [abilityState, bonusMove, commitBoardEdit, diceExtraTurns, moveHistory.length]);
 
   const markInvalidMove = useCallback((square: Square) => {
     setInvalidSquare(square);
@@ -795,6 +800,7 @@ export function useChessGame({
     clockSessionRef.current += 1;
     uncountedTimeRef.current = { w: 0, b: 0 };
     setClock({ elapsed: { w: 0, b: 0 }, bonus: { w: 0, b: 0 } });
+    setBonusMove(false);
     setDiceExtraTurns({ w: 0, b: 0 });
     setTurnElapsedSeconds(0);
     turnStartedAtRef.current = Date.now();
@@ -850,6 +856,7 @@ export function useChessGame({
     if (diceTimerRef.current !== null) window.clearTimeout(diceTimerRef.current);
     diceTimerRef.current = null;
     diceRollKeyRef.current = effects?.rollKey ?? null;
+    setBonusMove(effects?.bonusMove ?? false);
     setDiceExtraTurns(effects?.dice ?? { w: 0, b: 0 });
     if (effects) {
       restoredAbilities = effects.abilities;
@@ -1238,6 +1245,9 @@ export function useChessGame({
   }, []);
 
   return {
+    // The engine reserves the current bonus move when it hands back the turn.
+    remainingExtras: diceExtraTurns[activeTurn] + Number(bonusMove),
+    bonusMove,
     canPlayerInteract,
     capturedPieces,
     censoredSquares,

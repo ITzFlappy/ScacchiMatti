@@ -364,11 +364,13 @@ describe('ScacchiMatti board edits', () => {
       expect(screen.getByRole('img', { name: 'Dado nero: 2' })).toBeTruthy();
       expect(screen.getByText(/Bianco vince e ottiene 1 mossa extra/)).toBeTruthy();
       await advanceTime(1500);
+      expect(screen.getByText(/Mosse extra rimaste: 1 .*dopo questa/)).toBeTruthy();
 
       clickSquare('d2');
       clickSquare('d3');
       expect(ai).toHaveBeenCalledTimes(3);
       expect(screen.queryByLabelText('Lancio Dado Reale')).toBeNull();
+      expect(screen.getByText(/Mosse extra rimaste: 1 .*inclusa questa/)).toBeTruthy();
       clickSquare('e2');
       clickSquare('e3');
       await advanceTime(620);
@@ -885,6 +887,7 @@ describe('ScacchiMatti board edits', () => {
       const before = clock.textContent;
       await advanceTime(1500);
       expect(clock.textContent).toBe(before);
+      expect(screen.queryByText(/Mosse extra rimaste/)).toBeNull();
       await advanceTime(1100);
       expect(clock.textContent).not.toBe(before);
       expect(ai).toHaveBeenCalledTimes(3);
@@ -908,9 +911,11 @@ describe('ScacchiMatti board edits', () => {
       await advanceTime(1500);
       clickSquare('a3');
       clickSquare('a4');
+      expect(screen.getByText(/Mosse extra rimaste: 5 .*inclusa questa/)).toBeTruthy();
       clickSquare('c4');
       clickSquare('f7');
       await advanceTime(620);
+      expect(screen.queryByText(/Mosse extra rimaste/)).toBeNull();
       expect(ai.mock.results[3].value).toMatchObject({ from: 'e8', to: 'f7' });
       expect(screen.getByText(/pareggio, il turno resta normale/)).toBeTruthy();
       await advanceTime(1500);

@@ -7,7 +7,7 @@ import { GameMenu } from '../features/chess/components/GameMenu';
 import { MatchClock } from '../features/chess/components/MatchClock';
 import { MoveHistoryPanel } from '../features/chess/components/MoveHistoryPanel';
 import { PromotionDialog } from '../features/chess/components/PromotionDialog';
-import { ScacchiMattiPanel } from '../features/chess/components/ScacchiMattiPanel';
+import { RoyalDiceRoll, ScacchiMattiPanel } from '../features/chess/components/ScacchiMattiPanel';
 import { StatusPanel } from '../features/chess/components/StatusPanel';
 import { useChessGame } from '../features/chess/hooks/useChessGame';
 import type { GameMode } from '../features/chess/modes/types';
@@ -78,11 +78,30 @@ function GameSession({ mode, initialSettings, onMenu }: GameSessionProps) {
     if (game.orientation !== initialSettings.orientation) game.flipBoard();
   }, [game.orientation, game.flipBoard, initialSettings]);
 
+  const perks = game.scacchiMatti;
+  const showDice = perks && !game.isGameOver && !game.isViewingHistory &&
+    !perks.revealDelaySecondsLeft && !perks.revealSecondsLeft &&
+    (game.remainingExtras > 0 || Object.values(perks.active).some(a => a?.definition.id === 'royal_dice'));
+
   return (
     <>
       <main className="app-shell playing-shell" aria-hidden={game.pendingPromotion ? true : undefined}>
         <section className="board-section" aria-label="Scacchiera">
           <div className="board-stage">
+            {showDice && (
+              <div className="dice-summary" role="status">
+                {perks.diceRoll ? <RoyalDiceRoll roll={perks.diceRoll} /> :
+                  game.remainingExtras > 0 ? (
+                    <strong>
+                      {game.turn === 'w' ? 'Bianco' : 'Nero'} · Mosse extra rimaste: {game.remainingExtras}
+                      {game.bonusMove ? ' (inclusa questa)' : ' (dopo questa)'}
+                    </strong>
+                  ) : (
+                    <span>Dado Reale · {Object.values(perks.active).filter(a => a?.definition.id === 'royal_dice')
+                      .map(a => a?.color === 'w' ? 'Bianco' : 'Nero').join(' e ')} · Vittoria: 1–5 mosse extra, pari alla differenza dei dadi.</span>
+                  )}
+              </div>
+            )}
             <div className="board-play-area">
               <MatchClock activeColor={game.isGameOver ? null : game.turn} clock={game.clock} riggedTurnTimer={game.riggedTurnTimer} />
 

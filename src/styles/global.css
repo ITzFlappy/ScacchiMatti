@@ -925,33 +925,29 @@ h2 {
   line-height: 1.4;
 }
 
-.royal-dice-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 34;
-  display: grid;
-  place-items: center;
-  gap: 18px;
-  padding: 24px;
-  color: #ffffff;
-  background: rgba(8, 15, 14, 0.36);
-  pointer-events: none;
-}
-
-.royal-dice-overlay strong {
-  max-width: min(520px, 100%);
-  padding: 12px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+.dice-summary {
   border-radius: 8px;
-  background: rgba(8, 15, 14, 0.78);
+  padding: 9px 12px;
+  color: #fff;
+  background: #103831;
+  font-size: 0.95rem;
+  line-height: 1.35;
   text-align: center;
+  overflow: hidden;
 }
 
+.royal-dice-overlay,
 .royal-dice-stage {
   display: flex;
-  gap: 28px;
+  gap: 12px;
   align-items: center;
   justify-content: center;
+}
+
+.royal-dice-stage .royal-die {
+  width: 40px;
+  padding: 5px;
+  flex-shrink: 0;
 }
 
 .royal-die {

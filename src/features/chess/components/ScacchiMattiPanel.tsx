@@ -44,7 +44,7 @@ export function ScacchiMattiPanel({ state, onDraftSelect }: ScacchiMattiPanelPro
 
   return (
     <>
-      {state.diceRoll ? createPortal(<RoyalDiceRoll roll={state.diceRoll} />, document.body) : null}
+
 
       {isReveal ? createPortal(
         <section className="ability-reveal-overlay" aria-live="polite">
@@ -87,7 +87,7 @@ export function ScacchiMattiPanel({ state, onDraftSelect }: ScacchiMattiPanelPro
   );
 }
 
-function RoyalDiceRoll({ roll }: { roll: NonNullable<AbilityCycleState['diceRoll']> }) {
+export function RoyalDiceRoll({ roll }: { roll: NonNullable<AbilityCycleState['diceRoll']> }) {
   return (
     <section className="royal-dice-overlay" aria-live="assertive">
       <div className="royal-dice-stage" role="group" aria-label="Lancio Dado Reale">

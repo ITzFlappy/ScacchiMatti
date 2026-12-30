@@ -6,7 +6,7 @@ export const SCACCHI_MATTI_ABILITIES: AbilityDefinition[] = [
     title: 'Dado Reale',
     shortTitle: 'Dado',
     description:
-      'All’inizio del tuo turno lanciate un dado a testa. Se vinci, ottieni mosse extra pari alla differenza. Se perdi, salti il turno salvo quando devi rispondere allo scacco. Le mosse extra continuano al cambio di ciclo e terminano se dai scacco.',
+      'All’inizio del tuo turno lanciate un dado a testa. Se vinci, ottieni da 1 a 5 mosse extra, pari alla differenza dei dadi. Se perdi, salti il turno salvo quando devi rispondere allo scacco. Le mosse extra continuano al cambio di ciclo e terminano se dai scacco.',
     category: 'chance',
     passive: true,
     requiresChoice: false,
