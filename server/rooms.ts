@@ -3,13 +3,13 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 type Color = 'w' | 'b';
 type Mode = 'standard' | 'scacchiMatti';
 interface Game {
-  view(color: Color, now: number): unknown;
+  view(color: Color, now: number): { revealUntil?: number; [key: string]: unknown };
   act(color: Color, action: unknown, now: number): void;
   tick(now: number): boolean;
 }
 interface Seat {
   token: string;
-  seen: number | null;
+  seen: number;
 }
 interface Room {
   game: Game;
@@ -17,6 +17,8 @@ interface Room {
   b?: Seat;
   version: number;
   updated: number;
+  elapsed: number;
+  connected: boolean;
 }
 
 const HEARTBEAT = 15_000;
@@ -76,7 +78,7 @@ export class Rooms {
       do {
         code = Array.from(randomBytes(8), byte => ALPHABET[byte % 32]).join('');
       } while (this.rooms.has(code));
-      room = { game: this.makeGame(mode), w: newSeat(now), version: 0, updated: now };
+      room = { game: this.makeGame(mode), w: newSeat(now), version: 0, updated: now, elapsed: 0, connected: false };
       color = 'w';
       this.rooms.set(code, room);
     } else {
@@ -98,25 +100,44 @@ export class Rooms {
     }
 
     const seat = room[color]!;
-    seat.seen = route === 'leave' ? null : now;
+    // Account for the previous heartbeat interval BEFORE refreshing a seat.
+    // A silent room advances only up to the first expired heartbeat.
+    now = Math.max(now, room.updated);
+    if (room.connected && room.b) {
+      const cutoff = Math.min(room.w.seen, room.b.seen) + HEARTBEAT;
+      room.elapsed += Math.min(now, cutoff) - room.updated;
+      if (now >= cutoff) {
+        room.connected = false;
+        room.version++;
+      }
+      if (room.game.tick(room.elapsed)) room.version++;
+    }
+    seat.seen = now;
     room.updated = now;
-    const connected = room.w.seen !== null && now - room.w.seen < HEARTBEAT &&
-      !!room.b && room.b.seen !== null && now - room.b.seen < HEARTBEAT;
-    if (connected && room.game.tick(now)) room.version++;
+    if (route === 'leave') {
+      this.rooms.delete(code);
+      room.connected = false;
+    } else if (!room.connected && room.b && now - Math.min(room.w.seen, room.b.seen) < HEARTBEAT) {
+      room.connected = true;
+      room.version++;
+    }
+    const connected = room.connected;
     if (route === 'action') {
       if (!connected) throw new RequestError(409, 'Avversario non connesso.');
       if (room.version !== body.version) throw new RequestError(409, 'Posizione aggiornata. Riprova.');
       try {
-        room.game.act(color, body.action, now);
+        room.game.act(color, body.action, room.elapsed);
       } catch {
         throw new RequestError(400, 'Azione non valida.');
       }
       room.version++;
     }
+    const game = room.game.view(color, room.elapsed);
+    if (game.revealUntil) game.revealUntil = now + Math.max(0, game.revealUntil - room.elapsed);
     return {
-      code, color, connected, joined: !!room.b, version: room.version,
+      serverNow: now, code, color, connected, joined: !!room.b, version: room.version,
       ...(route === 'create' || route === 'join' ? { token: seat.token } : {}),
-      game: room.game.view(color, now)
+      game
     };
   }
 }

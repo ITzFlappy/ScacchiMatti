@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Color, PieceSymbol, Square } from 'chess.js';
+import { MatchClock } from '../features/chess/components/MatchClock';
 import { ChessBoard } from '../features/chess/components/ChessBoard';
 import { SCACCHI_MATTI_ABILITIES } from '../features/chess/modes/scacchiMatti/abilityRegistry';
 import { GAME_MODE_OPTIONS, type GameMode } from '../features/chess/modes/types';
-import { PIECE_ICONS, PIECE_NAMES, type BoardPiece } from '../features/chess/types';
+import { PIECE_ICONS, PIECE_NAMES, type BoardPiece, type MatchClock as Clock, type RiggedTurnTimer } from '../features/chess/types';
 import './online.css';
 
 type Session = { code: string; token: string };
@@ -14,9 +15,12 @@ type Room = {
   color: Color;
   connected: boolean;
   joined: boolean;
+  serverNow: number;
   version: number;
   game: {
     mode: GameMode;
+    clock: Clock;
+    riggedTurnTimer: RiggedTurnTimer | null;
     turn: Color;
     board: Record<string, string>;
     check: boolean;
@@ -65,9 +69,11 @@ export default function Online() {
   const [code, setCode] = useState('');
   const [session, setSession] = useState(restore);
   const [room, setRoom] = useState<Room | null>(null);
+  const submitting = useRef(false);
+  const [resume, setResume] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [offline, setOffline] = useState(false);
+  const [offline, setOffline] = useState(() => !navigator.onLine);
   const [storageWarning, setStorageWarning] = useState(false);
 
   function save(next: Session | null) {
@@ -82,17 +88,41 @@ export default function Online() {
   }
 
   useEffect(() => {
-    if (!session || busy) return;
+    if (!session) return;
+    function disconnect() {
+      setOffline(true);
+      setResume(current => current + 1);
+    }
+    function resumeTab() {
+      if (!document.hidden) disconnect();
+    }
+    function restorePage(event: PageTransitionEvent) {
+      if (event.persisted) disconnect();
+    }
+    window.addEventListener('offline', disconnect);
+    window.addEventListener('online', disconnect);
+    window.addEventListener('pageshow', restorePage);
+    document.addEventListener('visibilitychange', resumeTab);
+    return () => {
+      window.removeEventListener('offline', disconnect);
+      window.removeEventListener('online', disconnect);
+      window.removeEventListener('pageshow', restorePage);
+      document.removeEventListener('visibilitychange', resumeTab);
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (!session || busy || !navigator.onLine) return;
     const controller = new AbortController();
     let timer: number;
     async function poll(credentials: Session) {
       try {
         const next: Room = await post('state', credentials, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]));
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || submitting.current) return;
         setRoom(current => !current || next.version >= current.version ? next : current);
         setOffline(false);
       } catch (err) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || submitting.current) return;
         if (err instanceof RoomError && [401, 403, 404, 410].includes(err.status)) {
           save(null);
           setError(err.message);
@@ -107,10 +137,17 @@ export default function Online() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [session, busy]);
+  }, [session, busy, resume]);
 
   async function submit(path: 'create' | 'join' | 'action' | 'leave', payload: object) {
-    if (busy) return;
+    if (busy || submitting.current) return;
+    if (!navigator.onLine) {
+      if (session) setOffline(true);
+      else setError('Nessuna connessione. Riprova quando torni online.');
+      return;
+    }
+    if (session && (!room || offline || (path === 'action' && !room.connected))) return;
+    submitting.current = true;
     setError('');
     setBusy(true);
     try {
@@ -125,8 +162,12 @@ export default function Online() {
         setRoom(response);
       }
     } catch (err) {
+      if (session) setOffline(true);
       setError(err instanceof RoomError ? err.message : 'Connessione interrotta. Controlla la stanza prima di riprovare.');
-    } finally { setBusy(false); }
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
   }
 
   return (
@@ -160,11 +201,14 @@ export default function Online() {
         <>
           <header className="online-card online-header">
             <h1>Stanza <span data-room-code>{session.code}</span></h1>
-            <button className="control-button" disabled={busy} onClick={() => submit('leave', session)}>Lascia stanza</button>
+            <button className="control-button" disabled={busy || offline || !room}
+              aria-describedby="leave-info" onClick={() => submit('leave', session)}>Lascia stanza</button>
+            <p id="leave-info">«Lascia stanza» chiude definitivamente la partita per entrambi.
+              {!storageWarning && ' Per riconnetterti, ricarica questa scheda senza lasciare la stanza.'}</p>
           </header>
           {storageWarning && <p role="alert">Memoria disabilitata. Non ricaricare questa scheda durante la partita.</p>}
           {offline && <p role="status">Connessione interrotta. Riconnessione in corso…</p>}
-          {room ? <Match room={room} disabled={busy || offline}
+          {room ? <Match room={room} busy={busy} offline={offline}
             send={action => submit('action', { ...session, version: room.version, action })} />
             : <p role="status">Rientro nella stanza…</p>}
         </>
@@ -174,17 +218,27 @@ export default function Online() {
   );
 }
 
-function Match({ room, disabled, send }: { room: Room; disabled: boolean; send: (action: Action) => void }) {
+function Match({ room, busy, offline, send }: {
+  room: Room;
+  busy: boolean;
+  offline: boolean;
+  send: (action: Action) => void;
+}) {
+  const disabled = busy || offline;
   const { game, color, version } = room;
   const { choice, legal } = game;
   const [selection, setSelection] = useState<{ version: number; from: Square; to?: Square } | null>(null);
-  const selected = selection?.version === version ? selection : null;
+  const selected = !offline && room.connected && selection?.version === version ? selection : null;
+  useEffect(() => {
+    if (offline || !room.connected) setSelection(null);
+  }, [offline, room.connected]);
   const promotion = useRef<HTMLDialogElement>(null);
   const board = useRef<HTMLDivElement>(null);
   const draftFocus = useRef(false);
   const reveal = game.revealUntil > 0;
-  const remaining = Math.ceil((game.revealUntil - Date.now()) / 1000);
-  const playing = room.connected && !game.result && !reveal && game.turn === color;
+  const remaining = Math.ceil((game.revealUntil - room.serverNow) / 1000);
+  const activeColor = room.connected && !offline && !reveal && !game.result ? game.turn : null;
+  const playing = activeColor === color;
   const promoting = playing && !disabled && Boolean(selected?.to);
 
   useEffect(() => {
@@ -231,7 +285,8 @@ function Match({ room, disabled, send }: { room: Room; disabled: boolean; send: 
     }
   }
 
-  const status = game.result || (!room.joined ? 'Condividi il codice con l’altro giocatore.'
+  const status = game.result || (offline ? 'In attesa della sincronizzazione…'
+    : !room.joined ? 'Condividi il codice con l’altro giocatore.'
     : !room.connected ? 'Avversario disconnesso. In attesa del rientro…'
     : reveal ? remaining > 0 && remaining <= 8 ? `Pausa · ${remaining} s` : 'Pausa in corso…'
     : playing ? choice ? 'Scegli la tua abilità o il bersaglio' : 'Tocca a te'
@@ -241,6 +296,7 @@ function Match({ room, disabled, send }: { room: Room; disabled: boolean; send: 
     <section className="online-match">
       <div className="online-card online-status">
         <strong>{game.mode === 'standard' ? 'Standard' : 'ScacchiMatti'} · Sei il {side(color)}</strong>
+        <MatchClock activeColor={activeColor} clock={game.clock} riggedTurnTimer={game.riggedTurnTimer} />
         <div role="status">
           <strong>{status}</strong>
           {game.check && !game.result && <p>{side(game.turn)} sotto scacco</p>}

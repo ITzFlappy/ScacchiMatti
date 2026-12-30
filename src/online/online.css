@@ -71,3 +71,9 @@
   .online-board { width: min(100%, 580px); }
   .online-shell, .online-status { gap: 8px; }
 }
+.online-header #leave-info { flex-basis: 100%; font-size: .875rem; }
+.online-status .game-clocks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.online-status .game-clock { padding: 8px; box-shadow: none; }
+.online-status .game-clock.is-active { background: var(--accent-strong); }
+.online-status .clock-time-row { flex-wrap: wrap; gap: 4px; }
+.online-status .clock-time-row strong { font-size: 1.35rem; }

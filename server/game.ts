@@ -9,10 +9,12 @@ import {
   getAbilityMoves, inCheck, legalBoardMoves, moveMarkerSquares, positionStatus
 } from '../src/features/chess/modes/scacchiMatti/specialMoves';
 import type { GameMode } from '../src/features/chess/modes/types';
-import type { SpecialMove } from '../src/features/chess/types';
+import type { MatchClock, RiggedTurnTimer, SpecialMove } from '../src/features/chess/types';
 
 type Pause = { kind: 'delay' | 'reveal' | 'dice'; until: number; skip?: boolean };
 type Candidate = Move | SpecialMove;
+const RIGGED_THRESHOLD_SECONDS = 180;
+const RIGGED_PENALTY_SECONDS = 600;
 
 function opponent(color: Color): Color {
   return color === 'w' ? 'b' : 'w';
@@ -36,6 +38,8 @@ export class OnlineGame {
   private pause: Pause | null = null;
   private notice = '';
   private charge = '';
+  private clock: MatchClock = { elapsed: { w: 0, b: 0 }, bonus: { w: 0, b: 0 } };
+  private remainderMs = { w: 0, b: 0 };
   private startedAt = 0;
   private extra = 0;
   // On the last bonus move extra is already zero, even across a new cycle.
@@ -50,7 +54,48 @@ export class OnlineGame {
     return [...legalBoardMoves(this.game, this.state), ...getAbilityMoves(this.game, this.state)];
   }
 
-  view(color: Color, _now: number) {
+  // Rooms supplies connected game time, starting at zero. Keep each player's
+  // fractional seconds between moves. Only commit them on accepted actions.
+  private ordinaryTime(color: Color, now: number) {
+    const ms = this.remainderMs[color] + Math.max(0, now - this.startedAt);
+    const seconds = Math.floor(ms / 1000);
+    const used = Math.min(this.clock.bonus[color], seconds);
+    return {
+      elapsed: this.clock.elapsed[color] + seconds - used,
+      bonus: this.clock.bonus[color] - used,
+      remainder: ms % 1000
+    };
+  }
+
+  private settleOrdinary(color: Color, now: number) {
+    const time = this.ordinaryTime(color, now);
+    this.clock.elapsed[color] = time.elapsed;
+    this.clock.bonus[color] = time.bonus;
+    this.remainderMs[color] = time.remainder;
+    this.startedAt = now;
+  }
+
+  private clockView(turn: Color, now: number) {
+    const clock: MatchClock = { elapsed: { ...this.clock.elapsed }, bonus: { ...this.clock.bonus } };
+    let riggedTurnTimer: RiggedTurnTimer | null = null;
+    if (!this.result && !this.pause) {
+      if (this.state?.active[turn]?.definition.id === 'rigged_time') {
+        riggedTurnTimer = {
+          color: turn,
+          seconds: Math.floor(Math.max(0, now - this.startedAt) / 1000),
+          penaltyThresholdSeconds: RIGGED_THRESHOLD_SECONDS,
+          penaltySeconds: RIGGED_PENALTY_SECONDS
+        };
+      } else {
+        const time = this.ordinaryTime(turn, now);
+        clock.elapsed[turn] = time.elapsed;
+        clock.bonus[turn] = time.bonus;
+      }
+    }
+    return { clock, riggedTurnTimer };
+  }
+
+  view(color: Color, now: number) {
     requireAction(color === 'w' || color === 'b');
     const turn = this.game.turn();
     const active = this.pause?.kind === 'delay' ? null : this.state?.active;
@@ -79,6 +124,7 @@ export class OnlineGame {
       : [];
     return {
       mode: this.mode, turn, board, check: inCheck(this.game, this.state), result: this.result,
+      ...this.clockView(turn, now),
       revealUntil: this.pause?.until ?? 0, abilities, choice, legal,
       notice: [this.charge, this.notice].filter(Boolean).join(' '),
       extra: this.pause?.kind === 'dice' || this.result ? 0 : this.extra + Number(this.continuing),
@@ -88,27 +134,31 @@ export class OnlineGame {
   }
 
   tick(now: number): boolean {
-    if (!this.pause) return false;
-    const nextEvent = this.pause.kind === 'delay' ? this.pause.until - 5000 : this.pause.until;
-    if (now < nextEvent) return false;
-    if (this.pause.kind === 'delay') {
-      this.pause.kind = 'reveal';
-      this.notice = 'Nuove abilità. Pausa tattica.';
-      if (now < this.pause.until) return true;
+    let changed = false;
+    // A late poll can cross both the reveal and a roll. Resume exactly at
+    // each deadline, so elapsed time does not depend on polling frequency.
+    while (this.pause) {
+      const pause = this.pause;
+      if (pause.kind === 'delay' && now >= pause.until - 5000) {
+        pause.kind = 'reveal';
+        this.notice = 'Nuove abilità. Pausa tattica.';
+        changed = true;
+      }
+      if (now < pause.until) break;
+      this.pause = null;
+      this.startedAt = pause.until;
+      changed = true;
+      if (pause.kind === 'reveal') {
+        this.notice = '';
+        this.clock.bonus.w += 5;
+        // A double capture that was the only escape may have just expired.
+        if (!this.finishIfOver()) this.beginTurn(pause.until);
+      } else if (pause.skip) {
+        this.game.setTurn(opponent(this.game.turn()));
+        if (!this.finishIfOver()) this.beginTurn(pause.until);
+      }
     }
-    const pause = this.pause;
-    this.pause = null;
-    if (pause.kind === 'reveal') {
-      this.notice = '';
-      this.startedAt = now;
-      // A double capture that was the only escape may have just expired.
-      if (!this.finishIfOver()) this.beginTurn(now);
-    } else if (pause.skip) {
-      this.game.setTurn(opponent(this.game.turn()));
-      this.startedAt = now;
-      if (!this.finishIfOver()) this.beginTurn(now);
-    }
-    return true;
+    return changed;
   }
 
   act(color: Color, action: unknown, now: number): void {
@@ -132,21 +182,23 @@ export class OnlineGame {
       requireAction(input.type === 'draft' && only('id'));
       const id = choice.draftOptions?.find(option => option === input.id);
       requireAction(id);
+      this.settleOrdinary(color, now);
       this.state.pendingChoice = null;
       this.state.active[color] = {
         color, cycle: this.state.cycle, definition: getAbilityDefinition(id), activated: false
       };
       this.notice = `${formatColor(color)} sceglie ${getAbilityDefinition(id).title}.`;
-      this.beginTurn(now);
+      this.beginTurn(now, true);
     } else {
       requireAction(input.type === 'pick' && only('square'));
       const square = getAbilityChoiceTargets(this.game, choice, this.state).find(sq => sq === input.square);
       requireAction(square);
       this.pick(choice, square);
+      this.settleOrdinary(color, now);
     }
   }
 
-  private beginTurn(now: number) {
+  private beginTurn(now: number, fromDraft = false) {
     const state = this.state;
     const color = this.game.turn();
     const active = state?.active[color];
@@ -164,6 +216,8 @@ export class OnlineGame {
         return;
       }
       state.pendingChoice = choice;
+      // A drafted target is still part of the same manual choice.
+      if (!fromDraft) this.clock.bonus[color] += 5;
       this.notice = `${formatColor(color)} deve risolvere ${title}.`;
     }
   }
@@ -227,13 +281,17 @@ export class OnlineGame {
 
     this.notice = '';
     this.charge = '';
+    if (state?.active[color]?.definition.id === 'rigged_time') {
+      const penalty = now - this.startedAt >= RIGGED_THRESHOLD_SECONDS * 1000;
+      this.clock.elapsed[color] += penalty ? RIGGED_PENALTY_SECONDS : 1;
+      this.charge = `Tempo Truccato. ${formatColor(color)} registra ${penalty ? '10 minuti' : '1 secondo'}.`;
+      this.startedAt = now;
+    } else {
+      this.settleOrdinary(color, now);
+    }
     if (!state) {
       this.finishIfOver();
       return;
-    }
-    if (state.active[color]?.definition.id === 'rigged_time') {
-      const charge = now - this.startedAt >= 180_000 ? '10 minuti' : '1 secondo';
-      this.charge = `Tempo Truccato. ${formatColor(color)} registra ${charge}.`;
     }
     state.goldenPawns = moveMarkerSquares(state.goldenPawns, from, to, captures);
     if (!special && (move.isKingsideCastle() || move.isQueensideCastle())) {
@@ -246,7 +304,6 @@ export class OnlineGame {
     }
 
     if (color === 'b') this.blackMoves++;
-    this.startedAt = now;
     this.continuing = this.extra > 0 && !inCheck(this.game, state);
     if (this.continuing) {
       this.game.setTurn(color);

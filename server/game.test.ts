@@ -227,3 +227,115 @@ describe('OnlineGame authority', () => {
     if (golden) move(game, 'w', 'b1c3', 17500);
   });
 });
+
+describe('Authoritative match clocks', () => {
+  it('carries fractions separately and only charges a legal action once', () => {
+    const game = new OnlineGame('standard');
+    move(game, 'w', 'e2e4', 700);
+    move(game, 'b', 'e7e5', 1300);
+    expect(() => move(game, 'w', 'd2d5', 1500)).toThrow();
+    expect(game.view('w', 1599).clock.elapsed).toEqual({ w: 0, b: 0 });
+    const reading = game.view('b', 1600).clock;
+    expect(reading.elapsed).toEqual({ w: 1, b: 0 });
+    reading.elapsed.w = 99;
+    expect(game.view('w', 1600).clock.elapsed).toEqual({ w: 1, b: 0 });
+    move(game, 'w', 'g1f3', 1600);
+    expect(game.view('w', 1999).clock.elapsed).toEqual({ w: 1, b: 0 });
+    expect(game.view('b', 2000).clock.elapsed).toEqual({ w: 1, b: 1 });
+  });
+
+  it('freezes the delay, reveal and roll even when a poll arrives late', () => {
+    const game = variant('royal_dice', 'black_fog');
+    vi.mocked(Math.random).mockReturnValue(0.5);
+    const pristine = { elapsed: { w: 0, b: 0 }, bonus: { w: 0, b: 0 } };
+    expect(game.view('w', 2999).clock).toEqual(pristine);
+    game.tick(3000);
+    expect(game.view('b', 7999).clock).toEqual(pristine);
+    game.tick(8300);
+    expect(game.view('w', 9499)).toMatchObject({
+      clock: { elapsed: { w: 0, b: 0 }, bonus: { w: 5, b: 0 } }, riggedTurnTimer: null, revealUntil: 9500
+    });
+    game.tick(11000);
+    expect(game.view('b', 11000).clock.bonus.w).toBe(4);
+    move(game, 'w', 'a4a5', 15500);
+    expect(game.view('w', 15500).clock).toEqual({ elapsed: { w: 1, b: 0 }, bonus: { w: 0, b: 0 } });
+  });
+
+  it('charges the player receiving a skipped turn only after the dice pause', () => {
+    const game = variant('royal_dice', 'black_fog');
+    vi.mocked(Math.random).mockReturnValueOnce(0).mockReturnValueOnce(0.9);
+    game.tick(11500);
+    expect(game.view('w', 11500)).toMatchObject({
+      turn: 'b', clock: { elapsed: { w: 0, b: 2 }, bonus: { w: 5, b: 0 } }
+    });
+  });
+
+  it('credits one manual choice to each player without repeating it for individual picks', () => {
+    const game = variant('reinforcements', 'royal_shield');
+    game.tick(8000);
+    expect(game.view('w', 8000).clock.bonus).toEqual({ w: 10, b: 0 });
+    for (const [i, square] of ['a2', 'b2', 'c2'].entries()) {
+      game.act('w', { type: 'pick', square }, 8500 + i * 500);
+    }
+    expect(game.view('w', 10000).clock.bonus.w).toBe(8);
+    move(game, 'w', 'e2e4', 19000);
+    expect(game.view('b', 19000).clock).toEqual({ elapsed: { w: 1, b: 0 }, bonus: { w: 0, b: 5 } });
+    game.act('b', { type: 'pick', square: 'a7' }, 24000);
+    move(game, 'b', 'a7a6', 25000);
+    expect(game.view('w', 25000).clock).toEqual({ elapsed: { w: 1, b: 1 }, bonus: { w: 0, b: 0 } });
+  });
+
+  it('grants the draft bonus once even for a follow-up target', () => {
+    const game = variant('arcane_draft', 'rigged_time');
+    vi.mocked(Math.random).mockReturnValueOnce(0.99).mockReturnValueOnce(0).mockReturnValue(0.99);
+    game.tick(8000);
+    expect(game.view('w', 8000).choice!.options).toContain('royal_shield');
+    game.act('w', { type: 'draft', id: 'royal_shield' }, 9000);
+    expect(game.view('w', 9000).clock.bonus.w).toBe(9);
+    game.act('w', { type: 'pick', square: 'e2' }, 10500);
+    move(game, 'w', 'e2e4', 11000);
+    expect(game.view('b', 11000).clock.bonus.w).toBe(7);
+  });
+
+  it.each([179999, 180000])('keeps rigged seconds separate until committing the move at %d ms', elapsed => {
+    const game = variant('rigged_time', 'rigged_time');
+    game.tick(3000);
+    expect(game.view('w', 7500).riggedTurnTimer).toBeNull();
+    game.tick(8000);
+    const now = 8000 + elapsed;
+    const reading = game.view('b', now);
+    expect(reading.clock).toEqual({ elapsed: { w: 0, b: 0 }, bonus: { w: 5, b: 0 } });
+    expect(reading.riggedTurnTimer).toEqual({
+      color: 'w', seconds: Math.floor(elapsed / 1000), penaltyThresholdSeconds: 180, penaltySeconds: 600
+    });
+    move(game, 'w', 'a4a5', now);
+    expect(game.view('w', now)).toMatchObject({
+      clock: { elapsed: { w: elapsed >= 180000 ? 600 : 1, b: 0 }, bonus: { w: 5, b: 0 } },
+      riggedTurnTimer: { color: 'b', seconds: 0 }
+    });
+  });
+
+  it('retains the real turn duration through a blocked capture', () => {
+    const game = variant('royal_shield', 'rigged_time', 'e2e4 a7a6 f1c4 b7b6 a2a3 h7h6');
+    game.tick(8000);
+    game.act('w', { type: 'pick', square: 'c4' }, 8000);
+    move(game, 'w', 'c4f7', 8000);
+    move(game, 'b', 'e8f7', 187999);
+    expect(game.view('b', 188000).riggedTurnTimer?.seconds).toBe(180);
+    expect(game.view('b', 188000).clock.elapsed.b).toBe(0);
+    move(game, 'b', 'e8f7', 188000);
+    expect(game.view('b', 188000).clock.elapsed.b).toBe(600);
+  });
+
+  it('charges the final move once, then stops both clocks and hides the turn timer', () => {
+    const game = variant('rigged_time', 'rigged_time', 'f2f3 e7e5 g2g4 a7a6 a2a3 b7b6');
+    game.tick(8000);
+    move(game, 'w', 'b2b3', 9000);
+    move(game, 'b', 'd8h4', 189000);
+    const end = game.view('w', 189000);
+    expect(end.result).toContain('matto');
+    expect(end.clock.elapsed).toEqual({ w: 1, b: 600 });
+    expect(end.riggedTurnTimer).toBeNull();
+    expect(game.view('b', 960000).clock).toEqual(end.clock);
+  });
+});
