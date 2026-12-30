@@ -29,14 +29,15 @@ it('disposes the session before reveal and preserves only preferences across men
     fireEvent.click(screen.getByRole('radio', { name: /ScacchiMatti/i }));
     fireEvent.click(radio('Noob'));
     button(/Inizia partita/i);
-    expect(radio('Noob').checked).toBe(true);
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.getByText('Noob')).toBeTruthy();
     for (const file of ['a', 'b', 'c']) {
       button(new RegExp(`^Casella ${file}2,`));
       button(new RegExp(`^Casella ${file}4 `));
       await act(async () => { await vi.advanceTimersByTimeAsync(320); });
     }
     expect(ai).toHaveBeenCalledTimes(3);
-    fireEvent.click(radio('Pro'));
+    expect(ai.mock.calls.map((call) => call[1])).toEqual(['noob', 'noob', 'noob']);
     button(/Ruota scacchiera/i);
     button(/Torna al menu/i);
     expect(vi.getTimerCount()).toBe(0);
@@ -45,12 +46,14 @@ it('disposes the session before reveal and preserves only preferences across men
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     }
     expect(ai).toHaveBeenCalledTimes(3);
-    expect(radio('Pro').checked).toBe(true);
+    expect(radio('Noob').checked).toBe(true);
+    fireEvent.click(radio('Pro'));
 
     for (const action of [/Inizia partita/i, /^Nuova$/i]) {
       button(action);
       expect(screen.getByRole('heading', { name: 'ScacchiMatti' })).toBeTruthy();
-      expect(radio('Pro').checked).toBe(true);
+      expect(screen.queryByRole('radio')).toBeNull();
+      expect(screen.getByText('Pro')).toBeTruthy();
       expect(screen.getByRole('button', { name: /^Casella a2, pedone bianco/ })).toBeTruthy();
       const board = screen.getByLabelText('Scacchiera interattiva');
       expect(board.querySelector('button')?.getAttribute('aria-label')).toMatch(/^Casella h1,/);

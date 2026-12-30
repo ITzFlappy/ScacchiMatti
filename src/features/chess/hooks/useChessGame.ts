@@ -65,9 +65,14 @@ interface PositionSnapshot {
 interface UseChessGameOptions {
   mode?: GameMode;
   isPlaying?: boolean;
+  initialDifficulty?: Difficulty;
 }
 
-export function useChessGame({ mode = 'standard', isPlaying = true }: UseChessGameOptions = {}) {
+export function useChessGame({
+  mode = 'standard',
+  isPlaying = true,
+  initialDifficulty = DEFAULT_DIFFICULTY
+}: UseChessGameOptions = {}) {
   const gameRef = useRef(new Chess());
   const previousSegmentsRef = useRef<{
     game: Chess;
@@ -87,7 +92,7 @@ export function useChessGame({ mode = 'standard', isPlaying = true }: UseChessGa
   const [fen, setFen] = useState(gameRef.current.fen());
   const [positionSnapshots, setPositionSnapshots] = useState<PositionSnapshot[]>(() => [{ fen, abilities: null }]);
   const [viewedSnapshotIndex, setViewedSnapshotIndex] = useState<number | null>(null);
-  const [difficulty, setDifficulty] = useState<Difficulty>(DEFAULT_DIFFICULTY);
+  const [difficulty] = useState(initialDifficulty);
   const [orientation, setOrientation] = useState<BoardOrientation>(PLAYER_COLOR);
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [lastMove, setLastMove] = useState<LastMove | null>(null);
@@ -234,10 +239,8 @@ export function useChessGame({ mode = 'standard', isPlaying = true }: UseChessGa
     return findKingSquare(game, game.turn());
   }, [game, check, displayAbilities, isViewingHistory]);
 
+  const difficultyLabel = DIFFICULTY_OPTIONS.find((option) => option.value === difficulty)?.label ?? 'Media';
   const status = useMemo<GameStatus>(() => {
-    const difficultyLabel =
-      DIFFICULTY_OPTIONS.find((option) => option.value === difficulty)?.label ?? 'Media';
-
     if (mate) {
       const playerWon = activeTurn === AI_COLOR;
 
@@ -268,7 +271,7 @@ export function useChessGame({ mode = 'standard', isPlaying = true }: UseChessGa
       return {
         tone: 'thinking',
         label: 'Sta pensando',
-        detail: `Difficolta ${difficultyLabel}.`
+        detail: 'L’AI sta scegliendo la mossa.'
       };
     }
 
@@ -283,9 +286,9 @@ export function useChessGame({ mode = 'standard', isPlaying = true }: UseChessGa
     return {
       tone: 'ready',
       label: activeTurn === PLAYER_COLOR ? 'Tocca a te' : 'Turno AI',
-      detail: `Difficolta ${difficultyLabel} attiva.`
+      detail: activeTurn === PLAYER_COLOR ? 'Muove il Bianco.' : 'Muove il Nero.'
     };
-  }, [activeTurn, difficulty, fen, isGameOver, isThinking, liveGame, mate, stalemate, check]);
+  }, [activeTurn, fen, isGameOver, isThinking, liveGame, mate, stalemate, check]);
 
   const recordPositionSnapshot = useCallback((nextFen: string) => {
     setPositionSnapshots((current) => {
@@ -1245,6 +1248,7 @@ export function useChessGame({ mode = 'standard', isPlaying = true }: UseChessGa
     canGoToPreviousPosition: currentSnapshotIndex > 0 && resolvedViewedSnapshotIndex > 0,
     clearSelection,
     difficulty,
+    difficultyLabel,
     fen,
     flipBoard,
     goToNextPosition,
@@ -1267,7 +1271,6 @@ export function useChessGame({ mode = 'standard', isPlaying = true }: UseChessGa
     requestMove,
     riggedTurnTimer,
     selectedSquare,
-    setDifficulty,
     scacchiMatti: abilityState
       ? {
           ...abilityState,

@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { BoardCaptureStrip } from '../features/chess/components/BoardCaptureStrip';
 import { BoardHistoryControls } from '../features/chess/components/BoardHistoryControls';
 import { ChessBoard } from '../features/chess/components/ChessBoard';
-import { DifficultySelector } from '../features/chess/components/DifficultySelector';
 import { GameControls } from '../features/chess/components/GameControls';
 import { GameMenu } from '../features/chess/components/GameMenu';
 import { MatchClock } from '../features/chess/components/MatchClock';
@@ -58,7 +57,7 @@ interface GameSessionProps {
 }
 
 function GameSession({ mode, initialSettings, onMenu }: GameSessionProps) {
-  const game = useChessGame({ mode });
+  const game = useChessGame({ mode, initialDifficulty: initialSettings.difficulty });
   const initialized = useRef(false);
   const boardFrame = useRef<HTMLDivElement>(null);
   const focusDraftTarget = useRef(false);
@@ -76,9 +75,8 @@ function GameSession({ mode, initialSettings, onMenu }: GameSessionProps) {
   useLayoutEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
-    game.setDifficulty(initialSettings.difficulty);
     if (game.orientation !== initialSettings.orientation) game.flipBoard();
-  }, [game.setDifficulty, game.orientation, game.flipBoard, initialSettings]);
+  }, [game.orientation, game.flipBoard, initialSettings]);
 
   return (
     <>
@@ -151,7 +149,7 @@ function GameSession({ mode, initialSettings, onMenu }: GameSessionProps) {
             }}
           />
 
-          <DifficultySelector value={game.difficulty} onChange={game.setDifficulty} />
+          <div>Difficoltà <strong>{game.difficultyLabel}</strong></div>
 
           <GameControls
             canUndo={game.moveHistory.length > 0 && !game.isThinking}
